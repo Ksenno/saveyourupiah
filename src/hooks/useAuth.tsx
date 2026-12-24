@@ -12,7 +12,7 @@ interface AuthContextValue {
   signUpWithEmail: (
     email: string,
     password: string,
-    fullName?: string,
+    options?: { fullName?: string; username?: string },
   ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
   signOut: () => Promise<{ error: string | null }>;
 }
@@ -66,11 +66,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { error: error ? error.message : null };
   };
 
-  const signUpWithEmail = async (email: string, password: string, fullName?: string) => {
+  const signUpWithEmail = async (
+    email: string,
+    password: string,
+    options?: { fullName?: string; username?: string },
+  ) => {
+    const metadata: Record<string, string> = {};
+    if (options?.fullName?.trim()) {
+      metadata.full_name = options.fullName.trim();
+    }
+    if (options?.username?.trim()) {
+      metadata.username = options.username.trim().toLowerCase();
+    }
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: fullName?.trim() ? { data: { full_name: fullName.trim() } } : undefined,
+      options: Object.keys(metadata).length > 0 ? { data: metadata } : undefined,
     });
     return {
       error: error ? error.message : null,

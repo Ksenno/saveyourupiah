@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,9 +10,12 @@ import { ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
 import {
+  checkUsernameAvailability,
   createUuid,
   fetchMyProfile,
+  normalizeUsername,
   updateMyProfile,
+  validateUsernameFormat,
   type PayoutMethod,
 } from '@/lib/api/profile';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
@@ -28,11 +31,71 @@ function AuthFormCard() {
   const { signInWithEmail, signUpWithEmail } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [availabilityLookup, setAvailabilityLookup] = useState<{
+    username: string;
+    status: 'available' | 'taken' | 'error';
+  } | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+
+  const cleanUsername = normalizeUsername(username);
+  const usernameFormatError =
+    mode === 'signup' && cleanUsername ? validateUsernameFormat(cleanUsername) : null;
+  const shouldCheckUsername = mode === 'signup' && Boolean(cleanUsername) && !usernameFormatError;
+
+  const usernameStatus: 'idle' | 'invalid' | 'checking' | 'available' | 'taken' | 'error' =
+    !cleanUsername
+      ? 'idle'
+      : usernameFormatError
+        ? 'invalid'
+        : availabilityLookup?.username === cleanUsername
+          ? availabilityLookup.status
+          : 'checking';
+
+  const usernameError =
+    usernameStatus === 'invalid'
+      ? usernameFormatError
+      : usernameStatus === 'taken'
+        ? `@${cleanUsername} is already taken.`
+        : usernameStatus === 'error'
+          ? 'Could not check username right now.'
+          : null;
+
+  useEffect(() => {
+    if (!shouldCheckUsername) {
+      return;
+    }
+
+    let cancelled = false;
+    const target = cleanUsername;
+
+    const timer = setTimeout(() => {
+      checkUsernameAvailability(target)
+        .then((result) => {
+          if (cancelled) return;
+          setAvailabilityLookup({
+            username: target,
+            status: result.available ? 'available' : 'taken',
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setAvailabilityLookup({
+            username: target,
+            status: 'error',
+          });
+        });
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [shouldCheckUsername, cleanUsername]);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -42,9 +105,20 @@ function AuthFormCard() {
       setErrorMessage('Enter both your email address and password.');
       return;
     }
-    if (mode === 'signup' && password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
-      return;
+    if (mode === 'signup') {
+      const formatError = validateUsernameFormat(cleanUsername);
+      if (formatError) {
+        setErrorMessage(formatError);
+        return;
+      }
+      if (usernameStatus === 'taken') {
+        setErrorMessage(`@${cleanUsername} is already taken. Choose another username.`);
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMessage('Password must be at least 6 characters.');
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -55,7 +129,10 @@ function AuthFormCard() {
           setErrorMessage(result.error);
         }
       } else {
-        const result = await signUpWithEmail(email, password, fullName);
+        const result = await signUpWithEmail(email, password, {
+          fullName,
+          username: cleanUsername,
+        });
         if (result.error) {
           setErrorMessage(result.error);
         } else if (result.needsEmailConfirmation) {
@@ -66,6 +143,13 @@ function AuthFormCard() {
       setSubmitting(false);
     }
   };
+
+  const signupBlocked =
+    mode === 'signup' &&
+    (usernameStatus === 'checking' ||
+      usernameStatus === 'invalid' ||
+      usernameStatus === 'taken' ||
+      normalizeUsername(username).length === 0);
 
   return (
     <Card variant="surface" className="gap-4">
@@ -108,19 +192,55 @@ function AuthFormCard() {
       </View>
 
       {mode === 'signup' ? (
-        <View className="gap-1.5">
-          <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-            Display Name
-          </Text>
-          <TextInput
-            value={fullName}
-            onChangeText={setFullName}
-            placeholder="Your Name"
-            placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-            accessibilityLabel="Display Name"
-            className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-          />
-        </View>
+        <>
+          <View className="gap-1.5">
+            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+              Display Name
+            </Text>
+            <TextInput
+              value={fullName}
+              onChangeText={setFullName}
+              placeholder="Your Name"
+              placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+              accessibilityLabel="Display Name"
+              className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+            />
+          </View>
+
+          <View className="gap-1.5">
+            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+              Username
+            </Text>
+            <TextInput
+              value={username}
+              onChangeText={(text) => setUsername(text.toLowerCase().replace(/\s+/g, ''))}
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={24}
+              placeholder="your_username"
+              placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+              accessibilityLabel="Username"
+              className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+            />
+            {usernameStatus === 'idle' ? (
+              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                3 to 24 lowercase letters, numbers, or underscores.
+              </Text>
+            ) : usernameStatus === 'checking' ? (
+              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                Checking availability...
+              </Text>
+            ) : usernameStatus === 'available' ? (
+              <Text className="text-[13px] font-medium leading-[18px] text-accent-sky">
+                @{normalizeUsername(username)} is available
+              </Text>
+            ) : usernameError ? (
+              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                {usernameError}
+              </Text>
+            ) : null}
+          </View>
+        </>
       ) : null}
 
       <View className="gap-1.5">
@@ -172,7 +292,7 @@ function AuthFormCard() {
         }
         variant="lime"
         fullWidth
-        disabled={submitting}
+        disabled={submitting || signupBlocked}
         onPress={handleSubmit}
       />
 

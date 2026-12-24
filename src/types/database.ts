@@ -483,6 +483,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      is_username_available: { Args: { p_username: string }; Returns: Json };
       list_my_friends: { Args: Record<PropertyKey, never>; Returns: Json };
       remove_friendship: { Args: { p_friendship_id: string }; Returns: Json };
       request_friendship: { Args: { p_addressee_id: string }; Returns: Json };

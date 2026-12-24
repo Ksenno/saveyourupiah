@@ -1,6 +1,44 @@
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import type { Json } from '@/types/database';
+import {
+  USERNAME_REGEX,
+  normalizeUsername,
+  validateUsernameFormat,
+} from '@/utils/username';
+
+export { USERNAME_REGEX, normalizeUsername, validateUsernameFormat };
+
+export interface UsernameAvailabilityResult {
+  available: boolean;
+  reason: 'ok' | 'invalid_format' | 'taken';
+}
+
+export async function checkUsernameAvailability(
+  username: string,
+): Promise<UsernameAvailabilityResult> {
+  const clean = normalizeUsername(username);
+  if (!USERNAME_REGEX.test(clean)) {
+    return { available: false, reason: 'invalid_format' };
+  }
+
+  const { data, error } = await supabase.rpc('is_username_available', {
+    p_username: clean,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const result = data as unknown as Partial<UsernameAvailabilityResult> | null;
+  if (result?.available === true && result.reason === 'ok') {
+    return { available: true, reason: 'ok' };
+  }
+  if (result?.reason === 'invalid_format') {
+    return { available: false, reason: 'invalid_format' };
+  }
+  return { available: false, reason: 'taken' };
+}
 
 export const payoutMethodSchema = z
   .object({
