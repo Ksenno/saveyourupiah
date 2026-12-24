@@ -94,7 +94,7 @@ function AuthenticatedFriends({ userId }: { userId: string }) {
     <View className="gap-6">
       {showQrPreview ? (
         <Card variant="focalLime" className="gap-3">
-          <Text className="text-[18px] font-semibold leading-[24px] text-ink-on-lime">
+          <Text className="font-display text-[18px] leading-[24px] text-ink-on-lime">
             Scan to Add Friend
           </Text>
           <Text className="text-[15px] font-semibold leading-[22px] text-ink-on-lime">
@@ -135,7 +135,7 @@ function AuthenticatedFriends({ userId }: { userId: string }) {
       )}
 
       <Card variant="surface" className="gap-3">
-        <Text className="text-[15px] font-medium leading-[22px] text-ink-primary">
+        <Text className="font-display text-[15px] leading-[22px] text-ink-primary">
           Find by Username
         </Text>
         <View className="flex-row gap-2">
@@ -207,7 +207,7 @@ function AuthenticatedFriends({ userId }: { userId: string }) {
         <>
           {lists.incoming.length > 0 ? (
             <View className="gap-2.5">
-              <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+              <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
                 Incoming Requests ({lists.incoming.length})
               </Text>
               {lists.incoming.map((entry) => (
@@ -251,7 +251,7 @@ function AuthenticatedFriends({ userId }: { userId: string }) {
 
           {lists.outgoing.length > 0 ? (
             <View className="gap-2.5">
-              <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+              <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
                 Sent Requests ({lists.outgoing.length})
               </Text>
               {lists.outgoing.map((entry) => (
@@ -284,7 +284,7 @@ function AuthenticatedFriends({ userId }: { userId: string }) {
           ) : null}
 
           <View className="gap-2.5">
-            <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+            <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
               Your Circle ({lists.accepted.length})
             </Text>
             {lists.accepted.length === 0 ? (
@@ -337,7 +337,7 @@ export default function FriendsScreen() {
     <ScreenContainer>
       <View className="gap-6">
         <View className="gap-1">
-          <Text className="text-[28px] font-semibold leading-[34px] tracking-[-0.56px] text-ink-primary">
+          <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
             Friends
           </Text>
           <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
@@ -353,7 +353,7 @@ export default function FriendsScreen() {
           <>
             <Card variant="focalLime" className="gap-4">
               <View className="gap-1">
-                <Text className="text-[18px] font-semibold leading-[24px] text-ink-on-lime">
+                <Text className="font-display text-[18px] leading-[24px] text-ink-on-lime">
                   Scan to Add Friend
                 </Text>
                 <Text className="text-[13px] font-normal leading-[18px] text-ink-on-lime-muted">

@@ -60,7 +60,7 @@ export function Button({
         </View>
       ) : null}
       <Text
-        className={`text-[15px] font-semibold leading-[20px] ${TEXT_VARIANT[variant]}`}
+        className={`font-display text-[15px] leading-[20px] ${TEXT_VARIANT[variant]}`}
         numberOfLines={1}
       >
         {label}

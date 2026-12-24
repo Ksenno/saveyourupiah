@@ -8,7 +8,7 @@
   #root {
     background-color: #111a14;
     color: #efefef;
-    font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Inter_400Regular', 'Inter', 'Helvetica Neue', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
   button:not(:disabled),

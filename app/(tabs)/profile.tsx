@@ -420,7 +420,7 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
             accessibilityLabel={`${profile.display_name} avatar`}
           />
           <View className="flex-1 gap-0.5">
-            <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+            <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
               {profile.display_name}
             </Text>
             <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
@@ -499,7 +499,7 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
 
       <View className="gap-2.5">
         <View className="flex-row items-center justify-between">
-          <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
             Saved Payout Info
           </Text>
           {profile.payment_info.length < 5 ? (
@@ -646,7 +646,7 @@ export default function ProfileScreen() {
   return (
     <ScreenContainer>
       <View className="gap-6">
-        <Text className="text-[28px] font-semibold leading-[34px] tracking-[-0.56px] text-ink-primary">
+        <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
           Profile
         </Text>
 
@@ -666,7 +666,7 @@ export default function ProfileScreen() {
             <Card variant="secondary" className="flex-row items-start gap-3.5">
               <InitialAvatar initials="GU" size={52} accessibilityLabel="Guest User avatar" />
               <View className="flex-1 gap-1">
-                <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+                <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
                   Guest Session
                 </Text>
                 <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
@@ -680,7 +680,7 @@ export default function ProfileScreen() {
         )}
 
         <View className="gap-2.5">
-          <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
             App Info
           </Text>
           <Card variant="secondary" className="gap-2.5">

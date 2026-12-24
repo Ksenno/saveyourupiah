@@ -57,24 +57,59 @@ export const SPACING = {
   minTouch: 44,
 } as const;
 
+export const FONT_FAMILIES = {
+  displayLight: 'NeueMachina-Light',
+  display: 'NeueMachina-Regular',
+  displayBold: 'NeueMachina-Ultrabold',
+  sans: 'Inter_400Regular',
+  sansMedium: 'Inter_500Medium',
+  sansSemiBold: 'Inter_600SemiBold',
+  sansBold: 'Inter_700Bold',
+  numericMedium: 'ChakraPetch_500Medium',
+  numericSemiBold: 'ChakraPetch_600SemiBold',
+  numericBold: 'ChakraPetch_700Bold',
+} as const;
+
 export const TYPOGRAPHY = {
-  fontFamily: "'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-  displayTotal: { fontSize: 32, lineHeight: 38, fontWeight: '700' as const, letterSpacing: -0.64 },
+  fontFamily: FONT_FAMILIES.sans,
+  displayFamily: FONT_FAMILIES.display,
+  displayBoldFamily: FONT_FAMILIES.displayBold,
+  displayTotal: {
+    fontSize: 32,
+    lineHeight: 38,
+    fontFamily: FONT_FAMILIES.sansBold,
+    letterSpacing: -0.64,
+  },
   headingScreen: {
     fontSize: 28,
     lineHeight: 34,
-    fontWeight: '600' as const,
+    fontFamily: FONT_FAMILIES.displayBold,
     letterSpacing: -0.56,
   },
   headingSection: {
     fontSize: 18,
     lineHeight: 24,
-    fontWeight: '500' as const,
+    fontFamily: FONT_FAMILIES.display,
     letterSpacing: -0.18,
   },
-  bodyPrimary: { fontSize: 15, lineHeight: 22, fontWeight: '500' as const, letterSpacing: 0 },
-  bodySecondary: { fontSize: 13, lineHeight: 18, fontWeight: '400' as const, letterSpacing: 0 },
-  labelMeta: { fontSize: 11, lineHeight: 14, fontWeight: '600' as const, letterSpacing: 0.33 },
+  bodyPrimary: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: FONT_FAMILIES.sansMedium,
+    letterSpacing: 0,
+  },
+  bodySecondary: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: FONT_FAMILIES.sans,
+    letterSpacing: 0,
+  },
+  labelMeta: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
+    letterSpacing: 0.33,
+  },
 } as const;
 
 // Bold flat stroke weight aligned with the Dark Forest editorial palette (R-04).

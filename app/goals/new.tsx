@@ -51,7 +51,7 @@ export default function CreateGoalScreen() {
     <ScreenContainer edges={[]} bottomPadding={48}>
       <View className="gap-6">
         <View className="gap-1">
-          <Text className="text-[28px] font-semibold leading-[34px] tracking-[-0.56px] text-ink-primary">
+          <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
             New Shared Goal
           </Text>
           <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">

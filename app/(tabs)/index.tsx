@@ -13,10 +13,10 @@ export default function HomeScreen() {
     <ScreenContainer>
       <View className="gap-6">
         <View className="gap-1">
-          <Text className="text-[28px] font-semibold leading-[34px] tracking-[-0.56px] text-ink-primary">
+          <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
             Home
           </Text>
-          <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+          <Text className="font-display text-[13px] leading-[18px] text-ink-secondary">
             saveyourupiah
           </Text>
         </View>
@@ -30,7 +30,7 @@ export default function HomeScreen() {
         />
 
         <View className="gap-3">
-          <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
             Active Shared Goals
           </Text>
           <Card variant="secondary" className="gap-3.5">

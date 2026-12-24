@@ -27,7 +27,7 @@ export function EmptyStateCard({
   return (
     <Card variant="surface" className="gap-4 p-5">
       <View className="gap-1.5">
-        <Text className="text-[18px] font-medium leading-[24px] tracking-[-0.18px] text-ink-primary">
+        <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
           {title}
         </Text>
         <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
@@ -101,7 +101,7 @@ export function ErrorStateCard({
           />
         </View>
         <View className="flex-1 gap-1">
-          <Text className="text-[15px] font-medium leading-[22px] text-status-error">
+          <Text className="font-display text-[15px] leading-[22px] text-status-error">
             Something went wrong
           </Text>
           <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">

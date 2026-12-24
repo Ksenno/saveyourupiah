@@ -17,7 +17,7 @@ export default function PublicBillScreen() {
       <View className="gap-6 pt-4">
         <View className="gap-2.5">
           <StatusPill label="Read-Only • No Login Needed" tone="sky" />
-          <Text className="text-[28px] font-semibold leading-[34px] tracking-[-0.56px] text-ink-primary">
+          <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
             Shared Bill
           </Text>
           <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
