@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "saveyourupiah",
+    "slug": "saveyourupiah",
+    "scheme": "saveyourupiah",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#111A14",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#111A14"
+    },
+    "ios": {
+      "bundleIdentifier": "com.saveyourupiah.app",
+      "supportsTablet": false,
+      "backgroundColor": "#111A14"
+    },
+    "android": {
+      "package": "com.saveyourupiah.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#111A14"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
