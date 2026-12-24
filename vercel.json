@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm export:web",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/bill-og.ts": {
+      "includeFiles": "dist/**/*.html"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/bill/:token",
+      "destination": "/api/bill-og?token=:token"
+    }
+  ]
+}
