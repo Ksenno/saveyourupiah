@@ -15,17 +15,16 @@ import {
   prefersJsonResponse,
   PublicBillProjection,
   truncateText,
-} from '../_lib/billCardHelpers';
-import { fetchPublicBillByTokenFromRpc } from '../_lib/publicBillClient';
+} from '../_lib/billCardHelpers.js';
+import {
+  fetchPublicBillByTokenFromRpc,
+  PublicBillFetchResult,
+} from '../_lib/publicBillClient.js';
 import {
   buildHashedRateLimitKey,
   getClientIpFromRequest,
   publicBillRateLimiter,
-} from '../_lib/rateLimit';
-
-export const config = {
-  runtime: 'edge',
-};
+} from '../_lib/rateLimit.js';
 
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 630;
@@ -593,7 +592,8 @@ export async function GET(request: Request): Promise<Response> {
     const result = await fetchPublicBillByTokenFromRpc(token);
 
     if (!result.ok) {
-      if (result.reason === 'not_found') {
+      const failure = result as Extract<PublicBillFetchResult, { ok: false }>;
+      if (failure.reason === 'not_found') {
         if (wantsJson) {
           return new Response(
             JSON.stringify({
@@ -623,7 +623,7 @@ export async function GET(request: Request): Promise<Response> {
 
       console.error('[bill-card] upstream_unavailable', {
         requestId,
-        statusClass: result.statusClass,
+        statusClass: failure.statusClass,
       });
 
       return createPngResponse(
@@ -664,25 +664,4 @@ export async function GET(request: Request): Promise<Response> {
       });
     }
   }
-}
-
-export default async function handler(request: Request): Promise<Response> {
-  if (request.method !== 'GET') {
-    return new Response(
-      JSON.stringify({
-        error: {
-          code: 'METHOD_NOT_ALLOWED',
-          message: 'Only GET requests are supported.',
-        },
-      }),
-      {
-        status: 405,
-        headers: {
-          ...NO_STORE_JSON_HEADERS,
-          Allow: 'GET',
-        },
-      },
-    );
-  }
-  return GET(request);
 }

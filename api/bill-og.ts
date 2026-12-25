@@ -5,16 +5,16 @@ import {
   buildBillOgMetadata,
   extractTokenFromBillPageUrl,
   injectOgMetadataIntoHtml,
-} from './_lib/billCardHelpers';
+} from './_lib/billCardHelpers.js';
 import {
   fetchPublicBillByTokenFromRpc,
   PublicBillFetchResult,
-} from './_lib/publicBillClient';
+} from './_lib/publicBillClient.js';
 import {
   buildHashedRateLimitKey,
   getClientIpFromRequest,
   publicBillRateLimiter,
-} from './_lib/rateLimit';
+} from './_lib/rateLimit.js';
 
 function resolveRequestOrigin(request: Request): string {
   const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();

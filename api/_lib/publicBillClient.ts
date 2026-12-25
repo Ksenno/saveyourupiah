@@ -2,7 +2,7 @@ import {
   isValidShareTokenFormat,
   PublicBillProjection,
   PublicBillProjectionSchema,
-} from './billCardHelpers';
+} from './billCardHelpers.js';
 
 export type PublicBillFetchResult =
   | { ok: true; data: PublicBillProjection }

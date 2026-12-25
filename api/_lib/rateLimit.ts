@@ -1,4 +1,4 @@
-import { sha256Hex } from './billCardHelpers';
+import { sha256Hex } from './billCardHelpers.js';
 
 export interface RateLimitResult {
   allowed: boolean;
