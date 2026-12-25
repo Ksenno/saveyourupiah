@@ -6,7 +6,10 @@ import {
   extractTokenFromBillPageUrl,
   injectOgMetadataIntoHtml,
 } from './_lib/billCardHelpers';
-import { fetchPublicBillByTokenFromRpc } from './_lib/publicBillClient';
+import {
+  fetchPublicBillByTokenFromRpc,
+  PublicBillFetchResult,
+} from './_lib/publicBillClient';
 import {
   buildHashedRateLimitKey,
   getClientIpFromRequest,
@@ -111,10 +114,12 @@ export async function GET(request: Request): Promise<Response> {
       });
     }
 
-    if (rpcResult.reason === 'upstream_error') {
+    const failure = rpcResult as Extract<PublicBillFetchResult, { ok: false }>;
+
+    if (failure.reason === 'upstream_error') {
       console.error('[bill-og] upstream_unavailable', {
         requestId,
-        statusClass: rpcResult.statusClass,
+        statusClass: failure.statusClass,
       });
     }
 
@@ -126,7 +131,7 @@ export async function GET(request: Request): Promise<Response> {
     const html = injectOgMetadataIntoHtml(shellHtml, fallbackMeta);
 
     return new Response(html, {
-      status: rpcResult.reason === 'not_found' ? 404 : 503,
+      status: failure.reason === 'not_found' ? 404 : 503,
       headers: BILL_OG_HTML_HEADERS,
     });
   } catch {

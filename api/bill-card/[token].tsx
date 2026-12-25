@@ -23,6 +23,10 @@ import {
   publicBillRateLimiter,
 } from '../_lib/rateLimit';
 
+export const config = {
+  runtime: 'edge',
+};
+
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 630;
 
@@ -660,4 +664,25 @@ export async function GET(request: Request): Promise<Response> {
       });
     }
   }
+}
+
+export default async function handler(request: Request): Promise<Response> {
+  if (request.method !== 'GET') {
+    return new Response(
+      JSON.stringify({
+        error: {
+          code: 'METHOD_NOT_ALLOWED',
+          message: 'Only GET requests are supported.',
+        },
+      }),
+      {
+        status: 405,
+        headers: {
+          ...NO_STORE_JSON_HEADERS,
+          Allow: 'GET',
+        },
+      },
+    );
+  }
+  return GET(request);
 }
