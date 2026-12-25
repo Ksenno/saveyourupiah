@@ -601,7 +601,10 @@ begin
     returning * into v_rate_row;
 
     if v_rate_row.attempt_count > v_limit then
-      raise exception 'RATE_LIMITED' using errcode = 'P0001';
+      return jsonb_build_object(
+        'ok', false,
+        'error_code', 'RATE_LIMITED'
+      );
     end if;
   elsif v_rate_row.window_start + v_window <= v_now then
     update private.goal_invite_rate_limits
@@ -611,7 +614,10 @@ begin
       updated_at = v_now
     where user_id = v_uid;
   elsif v_rate_row.attempt_count >= v_limit then
-    raise exception 'RATE_LIMITED' using errcode = 'P0001';
+    return jsonb_build_object(
+      'ok', false,
+      'error_code', 'RATE_LIMITED'
+    );
   else
     update private.goal_invite_rate_limits
     set
@@ -622,7 +628,10 @@ begin
 
   v_code := btrim(coalesce(p_invite_code, ''));
   if v_code = '' or v_code !~ '^[A-Za-z0-9_-]{32}$' then
-    raise exception 'INVITE_INVALID' using errcode = 'P0002';
+    return jsonb_build_object(
+      'ok', false,
+      'error_code', 'INVITE_INVALID'
+    );
   end if;
 
   v_code_hash := extensions.digest(convert_to(v_code, 'UTF8'), 'sha256');
@@ -635,7 +644,10 @@ begin
   for update;
 
   if not found then
-    raise exception 'INVITE_INVALID' using errcode = 'P0002';
+    return jsonb_build_object(
+      'ok', false,
+      'error_code', 'INVITE_INVALID'
+    );
   end if;
 
   select gm.id, gm.left_at
@@ -646,7 +658,10 @@ begin
   for update;
 
   if v_existing_member_id is not null and v_existing_left_at is null then
-    raise exception 'ALREADY_MEMBER' using errcode = '23505';
+    return jsonb_build_object(
+      'ok', false,
+      'error_code', 'ALREADY_MEMBER'
+    );
   end if;
 
   select count(*)::integer
@@ -656,7 +671,10 @@ begin
     and gm.left_at is null;
 
   if v_active_count >= 50 then
-    raise exception 'GOAL_MEMBER_LIMIT_REACHED' using errcode = 'P0001';
+    return jsonb_build_object(
+      'ok', false,
+      'error_code', 'GOAL_MEMBER_LIMIT_REACHED'
+    );
   end if;
 
   if v_existing_member_id is not null then
@@ -687,6 +705,7 @@ begin
   end if;
 
   return jsonb_build_object(
+    'ok', true,
     'goal_id', v_goal.id,
     'title', v_goal.title,
     'mode', v_goal.mode::text,
@@ -1214,7 +1233,10 @@ begin
       'deadline', v_goal.deadline,
       'is_active', v_goal.is_active,
       'treasurer_user_id', v_goal.treasurer_user_id,
-      'payment_destination', v_goal.payment_destination,
+      'payment_destination', case
+        when v_goal.payment_destination = '{}'::jsonb then null
+        else v_goal.payment_destination
+      end,
       'my_role', v_my_member.role::text,
       'is_admin', v_my_member.is_admin,
       'is_treasurer', v_is_treasurer,
