@@ -73,6 +73,7 @@ export default function RootLayout() {
             <Stack.Screen name="scan/friend-qr" options={{ title: 'Scan Friend QR' }} />
             <Stack.Screen name="scan/transfer-proof" options={{ title: 'Transfer Proof' }} />
             <Stack.Screen name="goals/new" options={{ title: 'Create Shared Goal' }} />
+            <Stack.Screen name="goals/[id]" options={{ title: 'Shared Goal' }} />
             <Stack.Screen name="bill/[token]" options={{ headerShown: false }} />
           </Stack>
         </AuthProvider>
