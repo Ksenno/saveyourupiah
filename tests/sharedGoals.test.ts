@@ -380,6 +380,7 @@ describe('sharedGoals API', () => {
 
       rpcMock.mockResolvedValueOnce({
         data: {
+          ok: true,
           goal_id: GOAL_ID,
           title: 'Bali Trip 2026',
           mode: 'treasurer',
@@ -392,7 +393,26 @@ describe('sharedGoals API', () => {
       expect(rpcMock).toHaveBeenCalledWith('join_goal_by_invite_code', {
         p_invite_code: 'abc123',
       });
-      expect(joined.goal_id).toBe(GOAL_ID);
+      expect(joined).toEqual({
+        goal_id: GOAL_ID,
+        title: 'Bali Trip 2026',
+        mode: 'treasurer',
+        target_amount: '6000000',
+        joined_at: '2026-12-25T10:05:00Z',
+      });
+
+      for (const code of [
+        'INVITE_INVALID',
+        'RATE_LIMITED',
+        'ALREADY_MEMBER',
+        'GOAL_MEMBER_LIMIT_REACHED',
+      ] as const) {
+        rpcMock.mockResolvedValueOnce({
+          data: { ok: false, error_code: code },
+          error: null,
+        });
+        await expect(joinGoalByInviteCode('some_code')).rejects.toMatchObject({ code });
+      }
 
       rpcMock.mockResolvedValueOnce({
         data: { goal_id: GOAL_ID, invite_code: 'code_v1' },

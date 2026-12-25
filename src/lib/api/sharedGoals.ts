@@ -577,17 +577,63 @@ export async function createSharedGoal(
   );
 }
 
+const JoinGoalRpcErrorResponseSchema = z.object({
+  ok: z.literal(false),
+  error_code: z.enum([
+    'INVITE_INVALID',
+    'RATE_LIMITED',
+    'ALREADY_MEMBER',
+    'GOAL_MEMBER_LIMIT_REACHED',
+  ]),
+});
+
+const JoinGoalRpcSuccessResponseSchema = JoinedSharedGoalResultSchema.extend({
+  ok: z.literal(true).optional(),
+});
+
 export async function joinGoalByInviteCode(inviteCode: string): Promise<JoinedSharedGoalResult> {
   const trimmed = inviteCode.trim();
   if (!trimmed) {
     throw new SharedGoalError('INVITE_INVALID', 'Please enter a valid invite code.');
   }
 
-  return callSharedGoalRpc(
-    'join_goal_by_invite_code',
-    { p_invite_code: trimmed },
-    JoinedSharedGoalResultSchema,
-  );
+  let rpcResult: { data: unknown; error: RpcLikeError | null };
+  try {
+    rpcResult = await supabase.rpc(
+      'join_goal_by_invite_code' as never,
+      { p_invite_code: trimmed } as never,
+    );
+  } catch {
+    throw new SharedGoalError(
+      'NETWORK_ERROR',
+      'Could not connect to server. Check your connection and try again.',
+    );
+  }
+
+  if (rpcResult.error) {
+    throw classifySharedGoalRpcError(rpcResult.error);
+  }
+
+  const structuredError = JoinGoalRpcErrorResponseSchema.safeParse(rpcResult.data);
+  if (structuredError.success) {
+    throw classifySharedGoalRpcError({ message: structuredError.data.error_code });
+  }
+
+  const parsed = JoinGoalRpcSuccessResponseSchema.safeParse(rpcResult.data);
+  if (!parsed.success) {
+    throw new SharedGoalError(
+      'VALIDATION_ERROR',
+      'Received an unexpected shared goal response from the server.',
+    );
+  }
+
+  return {
+    goal_id: parsed.data.goal_id,
+    title: parsed.data.title,
+    mode: parsed.data.mode,
+    target_amount: parsed.data.target_amount,
+    joined_at: parsed.data.joined_at,
+  };
 }
 
 export async function getGoalInviteCode(goalId: string): Promise<GoalInviteCodeResult> {
