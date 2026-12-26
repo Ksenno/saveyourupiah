@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -7,7 +7,12 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { AnimatedAccordion } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import {
+  SlidingSegmentedControl,
+  type SegmentedOption,
+} from '@/components/ui/SlidingSegmentedControl';
 import { EmptyStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
@@ -19,6 +24,17 @@ import {
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
 import { formatRupiah } from '@/utils/currency';
+import { triggerNotificationHaptic } from '@/utils/haptics';
+
+const SAVING_MODE_OPTIONS: readonly SegmentedOption<'treasurer' | 'self_managed'>[] = [
+  { value: 'treasurer', label: 'Treasurer' },
+  { value: 'self_managed', label: 'Self-Managed' },
+];
+
+const PAYOUT_TYPE_OPTIONS: readonly SegmentedOption<'bank' | 'ewallet'>[] = [
+  { value: 'bank', label: 'Bank Account' },
+  { value: 'ewallet', label: 'E-Wallet' },
+];
 
 function isValidIsoDateOnly(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -137,11 +153,13 @@ export default function CreateGoalScreen() {
   const createMutation = useMutation({
     mutationFn: (payload: CreateSharedGoalInput) => createSharedGoal(payload),
     onSuccess: async (created) => {
+      triggerNotificationHaptic('success');
       setSubmitError(null);
       await queryClient.invalidateQueries({ queryKey: sharedGoalKeys.all });
       router.replace(`/goals/${created.goal_id}`);
     },
     onError: (err) => {
+      triggerNotificationHaptic('error');
       const message =
         err instanceof SharedGoalError
           ? err.message
@@ -219,11 +237,12 @@ export default function CreateGoalScreen() {
           </Text>
         </View>
 
-        <Card variant="surface" className="gap-5">
-          <View className="gap-2">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Goal Title
-            </Text>
+        <View>
+          <Card variant="surface" className="gap-5">
+            <View className="gap-2">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Goal Title
+              </Text>
             <Controller
               control={control}
               name="title"
@@ -286,39 +305,13 @@ export default function CreateGoalScreen() {
               control={control}
               name="mode"
               render={({ field: { onChange, value } }) => (
-                <View
-                  className="flex-row rounded-input bg-canvas p-1"
-                  accessibilityRole="tablist"
+                <SlidingSegmentedControl
+                  options={SAVING_MODE_OPTIONS}
+                  value={value}
+                  onChange={onChange}
+                  accent="lime"
                   accessibilityLabel="Saving mode"
-                >
-                  {(
-                    [
-                      { key: 'treasurer', label: 'Treasurer' },
-                      { key: 'self_managed', label: 'Self-Managed' },
-                    ] as const
-                  ).map((option) => {
-                    const selected = value === option.key;
-                    return (
-                      <Pressable
-                        key={option.key}
-                        onPress={() => onChange(option.key)}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected }}
-                        className={`min-h-[44px] flex-1 items-center justify-center rounded-[8px] px-3 ${
-                          selected ? 'bg-accent-sky' : ''
-                        }`}
-                      >
-                        <Text
-                          className={`text-[13px] font-semibold leading-[18px] ${
-                            selected ? 'text-ink-on-sky' : 'text-ink-secondary'
-                          }`}
-                        >
-                          {option.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                />
               )}
             />
             <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
@@ -388,139 +381,116 @@ export default function CreateGoalScreen() {
           </View>
         </Card>
 
-        {watchedMode === 'treasurer' ? (
-          <Card variant="surface" className="gap-5">
-            <View className="gap-1.5">
-              <StatusPill label="Treasurer Payout Destination" tone="sky" />
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                Visible only to active goal members so they know where to transfer externally.
-              </Text>
-            </View>
+          <AnimatedAccordion expanded={watchedMode === 'treasurer'}>
+            <View className="pt-6">
+              <Card variant="surface" className="gap-5">
+                <View className="gap-1.5">
+                  <StatusPill label="Treasurer Payout Destination" tone="sky" />
+                  <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                    Visible only to active goal members so they know where to transfer externally.
+                  </Text>
+                </View>
 
-            <View className="gap-2">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Account Type
-              </Text>
-              <Controller
-                control={control}
-                name="payoutType"
-                render={({ field: { onChange, value } }) => (
-                  <View
-                    className="flex-row rounded-input bg-canvas p-1"
-                    accessibilityRole="tablist"
-                    accessibilityLabel="Payout account type"
-                  >
-                    {(
-                      [
-                        { key: 'bank', label: 'Bank Account' },
-                        { key: 'ewallet', label: 'E-Wallet' },
-                      ] as const
-                    ).map((option) => {
-                      const selected = value === option.key;
-                      return (
-                        <Pressable
-                          key={option.key}
-                          onPress={() => onChange(option.key)}
-                          accessibilityRole="tab"
-                          accessibilityState={{ selected }}
-                          className={`min-h-[44px] flex-1 items-center justify-center rounded-[8px] px-3 ${
-                            selected ? 'bg-accent-sky' : ''
-                          }`}
-                        >
-                          <Text
-                            className={`text-[13px] font-semibold leading-[18px] ${
-                              selected ? 'text-ink-on-sky' : 'text-ink-secondary'
-                            }`}
-                          >
-                            {option.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-              />
-            </View>
-
-            <View className="gap-2">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Provider
-              </Text>
-              <Controller
-                control={control}
-                name="payoutProvider"
-                render={({ field: { onChange, onBlur, value } }) => (
-                  <TextInput
-                    value={value}
-                    onChangeText={onChange}
-                    onBlur={onBlur}
-                    placeholder="BCA, Bank Jago, GoPay, OVO"
-                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                    accessibilityLabel="Payout provider"
-                    className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                <View className="gap-2">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Account Type
+                  </Text>
+                  <Controller
+                    control={control}
+                    name="payoutType"
+                    render={({ field: { onChange, value } }) => (
+                      <SlidingSegmentedControl
+                        options={PAYOUT_TYPE_OPTIONS}
+                        value={value}
+                        onChange={onChange}
+                        accent="surface"
+                        accessibilityLabel="Payout account type"
+                      />
+                    )}
                   />
-                )}
-              />
-              {errors.payoutProvider ? (
-                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                  {errors.payoutProvider.message}
-                </Text>
-              ) : null}
-            </View>
+                </View>
 
-            <View className="gap-2">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Account / Phone Number
-              </Text>
-              <Controller
-                control={control}
-                name="payoutAccountNumber"
-                render={({ field: { onChange, onBlur, value } }) => (
-                  <TextInput
-                    value={value}
-                    onChangeText={onChange}
-                    onBlur={onBlur}
-                    placeholder="1029448190"
-                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                    accessibilityLabel="Payout account number"
-                    className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                <View className="gap-2">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Provider
+                  </Text>
+                  <Controller
+                    control={control}
+                    name="payoutProvider"
+                    render={({ field: { onChange, onBlur, value } }) => (
+                      <TextInput
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        placeholder="BCA, Bank Jago, GoPay, OVO"
+                        placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                        accessibilityLabel="Payout provider"
+                        className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                      />
+                    )}
                   />
-                )}
-              />
-              {errors.payoutAccountNumber ? (
-                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                  {errors.payoutAccountNumber.message}
-                </Text>
-              ) : null}
-            </View>
+                  {errors.payoutProvider ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                      {errors.payoutProvider.message}
+                    </Text>
+                  ) : null}
+                </View>
 
-            <View className="gap-2">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Account Holder Name
-              </Text>
-              <Controller
-                control={control}
-                name="payoutAccountName"
-                render={({ field: { onChange, onBlur, value } }) => (
-                  <TextInput
-                    value={value}
-                    onChangeText={onChange}
-                    onBlur={onBlur}
-                    placeholder="Ardi Pratama"
-                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                    accessibilityLabel="Payout account holder name"
-                    className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                <View className="gap-2">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Account / Phone Number
+                  </Text>
+                  <Controller
+                    control={control}
+                    name="payoutAccountNumber"
+                    render={({ field: { onChange, onBlur, value } }) => (
+                      <TextInput
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        placeholder="1029448190"
+                        placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                        accessibilityLabel="Payout account number"
+                        className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                      />
+                    )}
                   />
-                )}
-              />
-              {errors.payoutAccountName ? (
-                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                  {errors.payoutAccountName.message}
-                </Text>
-              ) : null}
+                  {errors.payoutAccountNumber ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                      {errors.payoutAccountNumber.message}
+                    </Text>
+                  ) : null}
+                </View>
+
+                <View className="gap-2">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Account Holder Name
+                  </Text>
+                  <Controller
+                    control={control}
+                    name="payoutAccountName"
+                    render={({ field: { onChange, onBlur, value } }) => (
+                      <TextInput
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        placeholder="Ardi Pratama"
+                        placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                        accessibilityLabel="Payout account holder name"
+                        className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                      />
+                    )}
+                  />
+                  {errors.payoutAccountName ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                      {errors.payoutAccountName.message}
+                    </Text>
+                  ) : null}
+                </View>
+              </Card>
             </View>
-          </Card>
-        ) : null}
+          </AnimatedAccordion>
+        </View>
 
         {submitError ? (
           <Text className="text-[13px] font-normal leading-[18px] text-status-error">
@@ -533,7 +503,7 @@ export default function CreateGoalScreen() {
           variant="lime"
           fullWidth
           disabled={createMutation.isPending}
-          onPress={handleSubmit(onSubmit)}
+          onPress={handleSubmit(onSubmit, () => triggerNotificationHaptic('error'))}
         />
 
         <Card variant="secondary" className="gap-1.5">

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -15,6 +15,12 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CurrencyText } from '@/components/ui/CurrencyText';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
+import {
+  AnimatedAccordion,
+  AnimatedProgressBar,
+  ConfirmStamp,
+  FlatCelebrationBurst,
+} from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { EmptyStateCard, ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -36,6 +42,7 @@ import {
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
 import { formatRupiah } from '@/utils/currency';
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -146,6 +153,13 @@ export default function GoalDetailScreen() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [showConfirmStamp, setShowConfirmStamp] = useState(false);
+  const [confirmStampKey, setConfirmStampKey] = useState(0);
+  const confirmStampTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // One-shot 100% completion celebration state
+  const [celebrationKey, setCelebrationKey] = useState(0);
+  const celebratedGoalIdRef = useRef<string | null>(null);
 
   // Self-managed log deposit state
   const [depositAmount, setDepositAmount] = useState('');
@@ -155,9 +169,33 @@ export default function GoalDetailScreen() {
 
   // Admin invite state
   const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [inviteExpanded, setInviteExpanded] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (confirmStampTimerRef.current) {
+        clearTimeout(confirmStampTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadedGoalId = summaryQuery.data?.goal.id ?? null;
+  const loadedProgressPercent = summaryQuery.data?.goal.progress_percent ?? 0;
+
+  useEffect(() => {
+    if (!loadedGoalId || loadedProgressPercent < 100) {
+      return;
+    }
+    if (celebratedGoalIdRef.current === loadedGoalId) {
+      return;
+    }
+    celebratedGoalIdRef.current = loadedGoalId;
+    triggerNotificationHaptic('success');
+    setCelebrationKey((prev) => prev + 1);
+  }, [loadedGoalId, loadedProgressPercent]);
 
   const reviewMutation = useMutation({
     mutationFn: ({
@@ -178,6 +216,25 @@ export default function GoalDetailScreen() {
       setReviewError(null);
       setRejectingId(null);
       setRejectionReason('');
+      if (variables.decision === 'confirm') {
+        triggerNotificationHaptic('success');
+        if (confirmStampTimerRef.current) {
+          clearTimeout(confirmStampTimerRef.current);
+        }
+        setConfirmStampKey((prev) => prev + 1);
+        setShowConfirmStamp(true);
+        confirmStampTimerRef.current = setTimeout(() => {
+          setShowConfirmStamp(false);
+          confirmStampTimerRef.current = null;
+        }, 1600);
+      } else {
+        triggerNotificationHaptic('warning');
+        if (confirmStampTimerRef.current) {
+          clearTimeout(confirmStampTimerRef.current);
+          confirmStampTimerRef.current = null;
+        }
+        setShowConfirmStamp(false);
+      }
       setReviewFeedback(
         variables.decision === 'confirm'
           ? 'Contribution confirmed.'
@@ -187,6 +244,7 @@ export default function GoalDetailScreen() {
       await queryClient.invalidateQueries({ queryKey: sharedGoalKeys.all });
     },
     onError: async (err) => {
+      triggerNotificationHaptic('error');
       setReviewFeedback(null);
       if (err instanceof SharedGoalError && err.code === 'CONTRIBUTION_ALREADY_REVIEWED') {
         setReviewError('This contribution was already reviewed. Refreshing latest status.');
@@ -210,6 +268,7 @@ export default function GoalDetailScreen() {
         note,
       }),
     onSuccess: async () => {
+      triggerNotificationHaptic('success');
       setDepositError(null);
       setDepositAmount('');
       setDepositNote('');
@@ -218,6 +277,7 @@ export default function GoalDetailScreen() {
       await queryClient.invalidateQueries({ queryKey: sharedGoalKeys.all });
     },
     onError: (err) => {
+      triggerNotificationHaptic('error');
       setDepositSuccess(null);
       setDepositError(
         err instanceof Error ? err.message : 'Could not log deposit. Please try again.'
@@ -228,11 +288,14 @@ export default function GoalDetailScreen() {
   const revealInviteMutation = useMutation({
     mutationFn: () => getGoalInviteCode(goalId),
     onSuccess: (res) => {
+      triggerSelectionHaptic();
       setInviteError(null);
       setInviteNotice(null);
       setInviteCode(res.invite_code);
+      setInviteExpanded(true);
     },
     onError: (err) => {
+      triggerNotificationHaptic('error');
       setInviteError(err instanceof Error ? err.message : 'Could not retrieve invite code.');
     },
   });
@@ -240,11 +303,14 @@ export default function GoalDetailScreen() {
   const rotateInviteMutation = useMutation({
     mutationFn: () => rotateGoalInviteCode(goalId),
     onSuccess: (res) => {
+      triggerNotificationHaptic('success');
       setInviteError(null);
       setInviteCode(res.invite_code);
+      setInviteExpanded(true);
       setInviteNotice('Invite code rotated. Previous code is now revoked.');
     },
     onError: (err) => {
+      triggerNotificationHaptic('error');
       setInviteError(err instanceof Error ? err.message : 'Could not rotate invite code.');
     },
   });
@@ -272,6 +338,9 @@ export default function GoalDetailScreen() {
 
   const handleCopyAccount = async (accountNumber: string, provider: string) => {
     const outcome = await copyOrShareText(accountNumber, `${provider} Account Number`);
+    if (outcome !== 'failed') {
+      triggerSelectionHaptic();
+    }
     if (outcome === 'copied') {
       setPayoutCopied(true);
       setTimeout(() => setPayoutCopied(false), 2000);
@@ -280,6 +349,9 @@ export default function GoalDetailScreen() {
 
   const handleCopyInviteCode = async (code: string) => {
     const outcome = await copyOrShareText(code, 'Shared Goal Invite Code');
+    if (outcome !== 'failed') {
+      triggerSelectionHaptic();
+    }
     if (outcome === 'copied') {
       setInviteCopied(true);
       setTimeout(() => setInviteCopied(false), 2000);
@@ -413,7 +485,7 @@ export default function GoalDetailScreen() {
             <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
               Confirmed Total
             </Text>
-            <CurrencyText amount={goal.confirmed_total} size="hero" tone="onLime" />
+            <CurrencyText amount={goal.confirmed_total} size="hero" tone="onLime" animated />
             <View className="flex-row items-center justify-between gap-2 pt-0.5">
               <View className="flex-row items-center gap-1">
                 <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
@@ -430,11 +502,14 @@ export default function GoalDetailScreen() {
             </View>
           </View>
 
-          <View className="h-2.5 w-full overflow-hidden rounded-pill bg-ink-on-lime-muted/25">
-            <View
-              className="h-full rounded-pill bg-ink-on-lime"
-              style={{ width: `${heroProgress}%` }}
+          <View className="relative rounded-pill bg-surface-secondary p-0.5">
+            <AnimatedProgressBar
+              percent={heroProgress}
+              tone="lime"
+              height={8}
+              accessibilityLabel={`${goal.title} progress ${heroProgress} percent`}
             />
+            <FlatCelebrationBurst triggerKey={celebrationKey} />
           </View>
         </Card>
 
@@ -517,10 +592,19 @@ export default function GoalDetailScreen() {
                   />
                 </View>
 
-                {reviewFeedback ? (
-                  <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
-                    {reviewFeedback}
-                  </Text>
+                {showConfirmStamp || reviewFeedback ? (
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <ConfirmStamp
+                      key={confirmStampKey}
+                      visible={showConfirmStamp}
+                      label="Confirmed"
+                    />
+                    {reviewFeedback ? (
+                      <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
+                        {reviewFeedback}
+                      </Text>
+                    ) : null}
+                  </View>
                 ) : null}
                 {reviewError ? (
                   <Text className="text-[13px] font-normal leading-[18px] text-status-error">
@@ -567,85 +651,92 @@ export default function GoalDetailScreen() {
                           </Text>
                         ) : null}
 
-                        <View className="flex-row flex-wrap gap-2">
-                          {item.proof_image_path ? (
-                            <Button
-                              label={proofLoadingId === item.id ? 'Loading...' : 'View Proof'}
-                              variant="sky"
-                              size="compact"
-                              disabled={proofLoadingId === item.id}
-                              icon={
-                                <Eye
-                                  size={15}
-                                  color={DARK_FOREST_COLORS.text.onSky}
-                                  strokeWidth={ICON_STROKE_WIDTH}
-                                />
-                              }
-                              onPress={() => void handleViewProof(item)}
-                            />
-                          ) : null}
-                          <Button
-                            label="Confirm"
-                            variant="lime"
-                            size="compact"
-                            disabled={reviewMutation.isPending}
-                            onPress={() => {
-                              setReviewError(null);
-                              setReviewFeedback(null);
-                              reviewMutation.mutate({
-                                contributionId: item.id,
-                                decision: 'confirm',
-                              });
-                            }}
-                          />
-                          <Button
-                            label="Reject"
-                            variant="forest"
-                            size="compact"
-                            disabled={reviewMutation.isPending}
-                            onPress={() => {
-                              setReviewError(null);
-                              setRejectingId(isRejecting ? null : item.id);
-                              setRejectionReason('');
-                            }}
-                          />
-                        </View>
-
-                        {isRejecting ? (
-                          <View className="gap-2.5 border-t border-border-subtle pt-3">
-                            <Text className="text-[12px] font-medium leading-[16px] text-ink-primary">
-                              Rejection Reason (Required)
-                            </Text>
-                            <TextInput
-                              value={rejectionReason}
-                              onChangeText={setRejectionReason}
-                              placeholder="For example: Receipt amount does not match transfer"
-                              placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                              accessibilityLabel="Rejection reason"
-                              className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
-                            />
-                            <View className="flex-row gap-2">
+                        <View>
+                          <View className="flex-row flex-wrap gap-2">
+                            {item.proof_image_path ? (
                               <Button
-                                label={
-                                  reviewMutation.isPending ? 'Submitting...' : 'Submit Rejection'
+                                label={proofLoadingId === item.id ? 'Loading...' : 'View Proof'}
+                                variant="sky"
+                                size="compact"
+                                disabled={proofLoadingId === item.id}
+                                icon={
+                                  <Eye
+                                    size={15}
+                                    color={DARK_FOREST_COLORS.text.onSky}
+                                    strokeWidth={ICON_STROKE_WIDTH}
+                                  />
                                 }
-                                variant="white"
-                                size="compact"
-                                disabled={reviewMutation.isPending}
-                                onPress={() => handleConfirmReject(item.id)}
+                                onPress={() => void handleViewProof(item)}
                               />
-                              <Button
-                                label="Cancel"
-                                variant="forest"
-                                size="compact"
-                                onPress={() => {
-                                  setRejectingId(null);
-                                  setRejectionReason('');
-                                }}
-                              />
-                            </View>
+                            ) : null}
+                            <Button
+                              label="Confirm"
+                              variant="lime"
+                              size="compact"
+                              disabled={reviewMutation.isPending}
+                              onPress={() => {
+                                setReviewError(null);
+                                setReviewFeedback(null);
+                                reviewMutation.mutate({
+                                  contributionId: item.id,
+                                  decision: 'confirm',
+                                });
+                              }}
+                            />
+                            <Button
+                              label="Reject"
+                              variant="forest"
+                              size="compact"
+                              disabled={reviewMutation.isPending}
+                              onPress={() => {
+                                triggerSelectionHaptic();
+                                setReviewError(null);
+                                setRejectingId(isRejecting ? null : item.id);
+                                setRejectionReason('');
+                              }}
+                            />
                           </View>
-                        ) : null}
+
+                          <AnimatedAccordion expanded={isRejecting}>
+                            <View className="pt-3.5">
+                              <View className="gap-2.5 border-t border-border-subtle pt-3">
+                                <Text className="text-[12px] font-medium leading-[16px] text-ink-primary">
+                                  Rejection Reason (Required)
+                                </Text>
+                                <TextInput
+                                  value={rejectionReason}
+                                  onChangeText={setRejectionReason}
+                                  placeholder="For example: Receipt amount does not match transfer"
+                                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                                  accessibilityLabel="Rejection reason"
+                                  className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
+                                />
+                                <View className="flex-row gap-2">
+                                  <Button
+                                    label={
+                                      reviewMutation.isPending
+                                        ? 'Submitting...'
+                                        : 'Submit Rejection'
+                                    }
+                                    variant="white"
+                                    size="compact"
+                                    disabled={reviewMutation.isPending}
+                                    onPress={() => handleConfirmReject(item.id)}
+                                  />
+                                  <Button
+                                    label="Cancel"
+                                    variant="forest"
+                                    size="compact"
+                                    onPress={() => {
+                                      setRejectingId(null);
+                                      setRejectionReason('');
+                                    }}
+                                  />
+                                </View>
+                              </View>
+                            </View>
+                          </AnimatedAccordion>
+                        </View>
                       </Card>
                     );
                   })
@@ -765,63 +856,86 @@ export default function GoalDetailScreen() {
               <StatusPill label="Admin Only" tone="darkSky" />
             </View>
 
-            {inviteCode ? (
-              <View className="gap-3">
-                <View className="rounded-input border border-border-subtle bg-canvas px-3.5 py-3">
-                  <Text
-                    selectable
-                    className="tabular-nums text-[14px] font-medium leading-[20px] text-ink-primary"
-                  >
-                    {inviteCode}
-                  </Text>
-                </View>
-                <View className="flex-row flex-wrap gap-2">
-                  <Button
-                    label={inviteCopied ? 'Copied' : 'Copy Code'}
-                    variant="sky"
-                    size="compact"
-                    icon={
-                      inviteCopied ? (
-                        <Check
-                          size={15}
-                          color={DARK_FOREST_COLORS.text.onSky}
-                          strokeWidth={ICON_STROKE_WIDTH}
-                        />
-                      ) : (
-                        <Copy
-                          size={15}
-                          color={DARK_FOREST_COLORS.text.onSky}
-                          strokeWidth={ICON_STROKE_WIDTH}
-                        />
-                      )
-                    }
-                    onPress={() => void handleCopyInviteCode(inviteCode)}
-                  />
-                  <Button
-                    label={rotateInviteMutation.isPending ? 'Rotating...' : 'Rotate Code'}
-                    variant="forest"
-                    size="compact"
-                    disabled={rotateInviteMutation.isPending}
-                    icon={
-                      <RefreshCw
-                        size={15}
-                        color={DARK_FOREST_COLORS.text.primary}
-                        strokeWidth={ICON_STROKE_WIDTH}
-                      />
-                    }
-                    onPress={() => rotateInviteMutation.mutate()}
-                  />
-                </View>
-              </View>
-            ) : (
+            <View>
               <Button
-                label={revealInviteMutation.isPending ? 'Loading Code...' : 'Reveal Invite Code'}
+                label={
+                  revealInviteMutation.isPending
+                    ? 'Loading Code...'
+                    : inviteCode
+                      ? inviteExpanded
+                        ? 'Hide Invite Code'
+                        : 'Show Invite Code'
+                      : 'Reveal Invite Code'
+                }
                 variant="forest"
                 size="compact"
                 disabled={revealInviteMutation.isPending}
-                onPress={() => revealInviteMutation.mutate()}
+                onPress={() => {
+                  if (inviteCode) {
+                    triggerSelectionHaptic();
+                    setInviteExpanded((prev) => !prev);
+                  } else {
+                    revealInviteMutation.mutate();
+                  }
+                }}
               />
-            )}
+
+              <AnimatedAccordion expanded={Boolean(inviteCode) && inviteExpanded}>
+                <View className="pt-3">
+                  <View className="gap-3">
+                    <View className="rounded-input border border-border-subtle bg-canvas px-3.5 py-3">
+                      <Text
+                        selectable
+                        className="tabular-nums text-[14px] font-medium leading-[20px] text-ink-primary"
+                      >
+                        {inviteCode ?? ''}
+                      </Text>
+                    </View>
+                    <View className="flex-row flex-wrap gap-2">
+                      <Button
+                        label={inviteCopied ? 'Copied' : 'Copy Code'}
+                        variant="sky"
+                        size="compact"
+                        icon={
+                          inviteCopied ? (
+                            <Check
+                              size={15}
+                              color={DARK_FOREST_COLORS.text.onSky}
+                              strokeWidth={ICON_STROKE_WIDTH}
+                            />
+                          ) : (
+                            <Copy
+                              size={15}
+                              color={DARK_FOREST_COLORS.text.onSky}
+                              strokeWidth={ICON_STROKE_WIDTH}
+                            />
+                          )
+                        }
+                        onPress={() => {
+                          if (inviteCode) {
+                            void handleCopyInviteCode(inviteCode);
+                          }
+                        }}
+                      />
+                      <Button
+                        label={rotateInviteMutation.isPending ? 'Rotating...' : 'Rotate Code'}
+                        variant="forest"
+                        size="compact"
+                        disabled={rotateInviteMutation.isPending}
+                        icon={
+                          <RefreshCw
+                            size={15}
+                            color={DARK_FOREST_COLORS.text.primary}
+                            strokeWidth={ICON_STROKE_WIDTH}
+                          />
+                        }
+                        onPress={() => rotateInviteMutation.mutate()}
+                      />
+                    </View>
+                  </View>
+                </View>
+              </AnimatedAccordion>
+            </View>
 
             {inviteNotice ? (
               <Text className="text-[12px] font-normal leading-[16px] text-accent-sky">
@@ -897,14 +1011,12 @@ export default function GoalDetailScreen() {
                     </View>
                   </View>
 
-                  <View className="h-1.5 w-full overflow-hidden rounded-pill bg-canvas">
-                    <View
-                      className={`h-full rounded-pill ${
-                        memberPercent >= 100 ? 'bg-accent-lime' : 'bg-accent-sky'
-                      }`}
-                      style={{ width: `${memberPercent}%` }}
-                    />
-                  </View>
+                  <AnimatedProgressBar
+                    percent={memberPercent}
+                    tone={memberPercent >= 100 ? 'lime' : 'sky'}
+                    height={6}
+                    accessibilityLabel={`${member.display_name} progress ${memberPercent} percent`}
+                  />
 
                   <View className="flex-row flex-wrap items-center justify-between gap-2">
                     {pendingVal > 0n ? (

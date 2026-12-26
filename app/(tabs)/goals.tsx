@@ -6,6 +6,11 @@ import { ChevronDown, ChevronRight, ChevronUp, Plus, Users } from 'lucide-react-
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CurrencyText } from '@/components/ui/CurrencyText';
+import {
+  AnimatedAccordion,
+  AnimatedProgressBar,
+  FadeInEntrance,
+} from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { EmptyStateCard, ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -18,6 +23,7 @@ import {
   type SharedGoalListItem,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 function clampPercent(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -119,12 +125,12 @@ function GoalCard({
           </View>
         </View>
 
-        <View className="h-2 w-full overflow-hidden rounded-pill bg-canvas">
-          <View
-            className="h-full rounded-pill bg-accent-lime"
-            style={{ width: `${progress}%` }}
-          />
-        </View>
+        <AnimatedProgressBar
+          percent={progress}
+          tone="lime"
+          height={8}
+          accessibilityLabel={`${goal.title} progress ${progress} percent`}
+        />
 
         <View className="flex-row items-center justify-between gap-2 border-t border-border-subtle pt-3">
           <View className="flex-row items-center gap-1.5">
@@ -168,6 +174,7 @@ function AuthenticatedGoals() {
   const joinMutation = useMutation({
     mutationFn: (code: string) => joinGoalByInviteCode(code),
     onSuccess: async (res) => {
+      triggerNotificationHaptic('success');
       setJoinError(null);
       setInviteCode('');
       setJoinExpanded(false);
@@ -175,6 +182,7 @@ function AuthenticatedGoals() {
       router.push(`/goals/${res.goal_id}`);
     },
     onError: (err) => {
+      triggerNotificationHaptic('error');
       setJoinError(getJoinErrorMessage(err));
     },
   });
@@ -182,6 +190,7 @@ function AuthenticatedGoals() {
   const handleJoinSubmit = () => {
     const trimmed = inviteCode.trim();
     if (!trimmed) {
+      triggerNotificationHaptic('error');
       setJoinError('Enter an invite code to join a shared goal.');
       return;
     }
@@ -207,9 +216,10 @@ function AuthenticatedGoals() {
         onPress={() => router.push('/goals/new')}
       />
 
-      <Card variant="secondary" className="gap-3">
+      <Card variant="secondary">
         <Pressable
           onPress={() => {
+            triggerSelectionHaptic();
             setJoinExpanded((prev) => !prev);
             setJoinError(null);
           }}
@@ -241,35 +251,37 @@ function AuthenticatedGoals() {
           )}
         </Pressable>
 
-        {joinExpanded ? (
-          <View className="gap-3 border-t border-border-subtle pt-3">
-            <View className="flex-row gap-2">
-              <TextInput
-                value={inviteCode}
-                onChangeText={setInviteCode}
-                onSubmitEditing={handleJoinSubmit}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="Paste invite code"
-                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                accessibilityLabel="Invite code"
-                className="min-h-[48px] flex-1 rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-              />
-              <Button
-                label={joinMutation.isPending ? 'Joining...' : 'Join'}
-                variant="sky"
-                size="compact"
-                disabled={joinMutation.isPending}
-                onPress={handleJoinSubmit}
-              />
+        <AnimatedAccordion expanded={joinExpanded}>
+          <View className="pt-3">
+            <View className="gap-3 border-t border-border-subtle pt-3">
+              <View className="flex-row gap-2">
+                <TextInput
+                  value={inviteCode}
+                  onChangeText={setInviteCode}
+                  onSubmitEditing={handleJoinSubmit}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder="Paste invite code"
+                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                  accessibilityLabel="Invite code"
+                  className="min-h-[48px] flex-1 rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                />
+                <Button
+                  label={joinMutation.isPending ? 'Joining...' : 'Join'}
+                  variant="sky"
+                  size="compact"
+                  disabled={joinMutation.isPending}
+                  onPress={handleJoinSubmit}
+                />
+              </View>
+              {joinError ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                  {joinError}
+                </Text>
+              ) : null}
             </View>
-            {joinError ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                {joinError}
-              </Text>
-            ) : null}
           </View>
-        ) : null}
+        </AnimatedAccordion>
       </Card>
 
       {goalsQuery.isLoading ? (
@@ -293,12 +305,13 @@ function AuthenticatedGoals() {
           <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
             Active Shared Goals ({goals.length})
           </Text>
-          {goals.map((goal) => (
-            <GoalCard
-              key={goal.id}
-              goal={goal}
-              onPress={() => router.push(`/goals/${goal.id}`)}
-            />
+          {goals.map((goal, index) => (
+            <FadeInEntrance key={goal.id} delay={Math.min(index * 45, 160)}>
+              <GoalCard
+                goal={goal}
+                onPress={() => router.push(`/goals/${goal.id}`)}
+              />
+            </FadeInEntrance>
           ))}
         </View>
       )}

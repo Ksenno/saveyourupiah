@@ -7,6 +7,7 @@ import { Camera, Check, Image as ImageIcon, Trash2, Upload } from 'lucide-react-
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CurrencyText } from '@/components/ui/CurrencyText';
+import { FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { EmptyStateCard, ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -21,6 +22,7 @@ import {
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
 import { formatRupiah } from '@/utils/currency';
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 export default function ScanTransferProofScreen() {
   const router = useRouter();
@@ -86,6 +88,7 @@ export default function ScanTransferProofScreen() {
       return goalId;
     },
     onSuccess: async (goalId) => {
+      triggerNotificationHaptic('success');
       setStepStatus(null);
       setFormError(null);
       await queryClient.invalidateQueries({ queryKey: sharedGoalKeys.detail(goalId) });
@@ -93,6 +96,7 @@ export default function ScanTransferProofScreen() {
       router.replace(`/goals/${goalId}`);
     },
     onError: (err) => {
+      triggerNotificationHaptic('error');
       setStepStatus(null);
       const message =
         err instanceof SharedGoalError
@@ -119,6 +123,7 @@ export default function ScanTransferProofScreen() {
       });
       const uri = result.canceled ? null : (result.assets[0]?.uri ?? null);
       if (uri) {
+        triggerSelectionHaptic();
         setImageUri(uri);
       }
       return;
@@ -135,30 +140,36 @@ export default function ScanTransferProofScreen() {
     });
     const uri = result.canceled ? null : (result.assets[0]?.uri ?? null);
     if (uri) {
+      triggerSelectionHaptic();
       setImageUri(uri);
     }
   };
 
   const handleSubmit = () => {
     if (!user) {
+      triggerNotificationHaptic('error');
       setFormError('Sign in on the Profile tab before uploading transfer proofs.');
       return;
     }
     if (!activeGoalId) {
+      triggerNotificationHaptic('error');
       setFormError('Select a Treasurer shared goal first.');
       return;
     }
     if (!imageUri) {
+      triggerNotificationHaptic('error');
       setFormError('Select or capture a transfer proof image.');
       return;
     }
     const cleanedAmount = amountInput.trim();
     if (!/^\d+$/.test(cleanedAmount) || BigInt(cleanedAmount) <= 0n) {
+      triggerNotificationHaptic('error');
       setFormError('Enter a positive transfer amount in Rupiah using digits only.');
       return;
     }
     const trimmedNote = noteInput.trim();
     if (trimmedNote.length > 280) {
+      triggerNotificationHaptic('error');
       setFormError('Note must be 280 characters or fewer.');
       return;
     }
@@ -245,7 +256,10 @@ export default function ScanTransferProofScreen() {
                   return (
                     <Pressable
                       key={goal.id}
-                      onPress={() => setSelectedGoalId(goal.id)}
+                      onPress={() => {
+                        triggerSelectionHaptic();
+                        setSelectedGoalId(goal.id);
+                      }}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: isSelected }}
                       className={`rounded-card border p-4 ${
@@ -287,119 +301,123 @@ export default function ScanTransferProofScreen() {
 
         {paramGoalId || treasurerGoals.length > 0 ? (
           <>
-            <Card variant="surface" className="gap-4">
-              <View className="gap-1">
-                <Text className="font-display text-[16px] leading-[22px] text-ink-primary">
-                  Proof Image
-                </Text>
-                <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                  Stored privately. Only you and the goal treasurer can view this receipt.
-                </Text>
-              </View>
-
-              {imageUri ? (
-                <View className="gap-3">
-                  <View className="overflow-hidden rounded-card border border-border-subtle bg-canvas">
-                    <Image
-                      source={{ uri: imageUri }}
-                      accessibilityLabel="Selected transfer proof preview"
-                      style={{ width: '100%', height: 240 }}
-                      resizeMode="contain"
-                    />
-                  </View>
-                  <View className="flex-row gap-2">
-                    <Button
-                      label="Replace"
-                      variant="forest"
-                      size="compact"
-                      onPress={() => void handlePickImage('library')}
-                    />
-                    <Button
-                      label="Remove"
-                      variant="forest"
-                      size="compact"
-                      icon={
-                        <Trash2
-                          size={15}
-                          color={DARK_FOREST_COLORS.text.primary}
-                          strokeWidth={ICON_STROKE_WIDTH}
-                        />
-                      }
-                      onPress={() => setImageUri(null)}
-                    />
-                  </View>
-                </View>
-              ) : (
-                <View className="flex-row gap-2.5">
-                  <View className="flex-1">
-                    <Button
-                      label="Camera"
-                      variant="white"
-                      fullWidth
-                      icon={
-                        <Camera
-                          size={16}
-                          color={DARK_FOREST_COLORS.text.onWhite}
-                          strokeWidth={ICON_STROKE_WIDTH}
-                        />
-                      }
-                      onPress={() => void handlePickImage('camera')}
-                    />
-                  </View>
-                  <View className="flex-1">
-                    <Button
-                      label="Gallery"
-                      variant="forest"
-                      fullWidth
-                      icon={
-                        <ImageIcon
-                          size={16}
-                          color={DARK_FOREST_COLORS.text.primary}
-                          strokeWidth={ICON_STROKE_WIDTH}
-                        />
-                      }
-                      onPress={() => void handlePickImage('library')}
-                    />
-                  </View>
-                </View>
-              )}
-            </Card>
-
-            <Card variant="surface" className="gap-4">
-              <View className="gap-2">
-                <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                  Transfer Amount (Rp)
-                </Text>
-                <TextInput
-                  value={amountInput}
-                  onChangeText={(text) => setAmountInput(text.replace(/[^\d]/g, ''))}
-                  placeholder="500000"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  keyboardType="number-pad"
-                  accessibilityLabel="Transfer amount in Rupiah"
-                  className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-                {amountPreview !== null && amountPreview > 0 ? (
-                  <Text className="tabular-nums text-[12px] font-normal leading-[16px] text-ink-secondary">
-                    Preview: {formatRupiah(amountPreview)}
+            <FadeInEntrance delay={0}>
+              <Card variant="surface" className="gap-4">
+                <View className="gap-1">
+                  <Text className="font-display text-[16px] leading-[22px] text-ink-primary">
+                    Proof Image
                   </Text>
-                ) : null}
-              </View>
+                  <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                    Stored privately. Only you and the goal treasurer can view this receipt.
+                  </Text>
+                </View>
 
-              <View className="gap-2">
-                <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                  Note (Optional)
-                </Text>
-                <TextInput
-                  value={noteInput}
-                  onChangeText={setNoteInput}
-                  placeholder="For example: March installment via BCA"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  accessibilityLabel="Optional transfer note"
-                  className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-              </View>
-            </Card>
+                {imageUri ? (
+                  <View className="gap-3">
+                    <View className="overflow-hidden rounded-card border border-border-subtle bg-canvas">
+                      <Image
+                        source={{ uri: imageUri }}
+                        accessibilityLabel="Selected transfer proof preview"
+                        style={{ width: '100%', height: 240 }}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View className="flex-row gap-2">
+                      <Button
+                        label="Replace"
+                        variant="forest"
+                        size="compact"
+                        onPress={() => void handlePickImage('library')}
+                      />
+                      <Button
+                        label="Remove"
+                        variant="forest"
+                        size="compact"
+                        icon={
+                          <Trash2
+                            size={15}
+                            color={DARK_FOREST_COLORS.text.primary}
+                            strokeWidth={ICON_STROKE_WIDTH}
+                          />
+                        }
+                        onPress={() => setImageUri(null)}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <View className="flex-row gap-2.5">
+                    <View className="flex-1">
+                      <Button
+                        label="Camera"
+                        variant="white"
+                        fullWidth
+                        icon={
+                          <Camera
+                            size={16}
+                            color={DARK_FOREST_COLORS.text.onWhite}
+                            strokeWidth={ICON_STROKE_WIDTH}
+                          />
+                        }
+                        onPress={() => void handlePickImage('camera')}
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <Button
+                        label="Gallery"
+                        variant="forest"
+                        fullWidth
+                        icon={
+                          <ImageIcon
+                            size={16}
+                            color={DARK_FOREST_COLORS.text.primary}
+                            strokeWidth={ICON_STROKE_WIDTH}
+                          />
+                        }
+                        onPress={() => void handlePickImage('library')}
+                      />
+                    </View>
+                  </View>
+                )}
+              </Card>
+            </FadeInEntrance>
+
+            <FadeInEntrance delay={60}>
+              <Card variant="surface" className="gap-4">
+                <View className="gap-2">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Transfer Amount (Rp)
+                  </Text>
+                  <TextInput
+                    value={amountInput}
+                    onChangeText={(text) => setAmountInput(text.replace(/[^\d]/g, ''))}
+                    placeholder="500000"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    keyboardType="number-pad"
+                    accessibilityLabel="Transfer amount in Rupiah"
+                    className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                  {amountPreview !== null && amountPreview > 0 ? (
+                    <Text className="tabular-nums text-[12px] font-normal leading-[16px] text-ink-secondary">
+                      Preview: {formatRupiah(amountPreview)}
+                    </Text>
+                  ) : null}
+                </View>
+
+                <View className="gap-2">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Note (Optional)
+                  </Text>
+                  <TextInput
+                    value={noteInput}
+                    onChangeText={setNoteInput}
+                    placeholder="For example: March installment via BCA"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    accessibilityLabel="Optional transfer note"
+                    className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                </View>
+              </Card>
+            </FadeInEntrance>
 
             {stepStatus ? (
               <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
