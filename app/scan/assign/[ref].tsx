@@ -1,15 +1,31 @@
 import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, Minus, Plus } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CurrencyText } from '@/components/ui/CurrencyText';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
+import { FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { useSplitDraftStore, type DraftItem } from '@/store/useSplitDraftStore';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
 import { formatRupiah } from '@/utils/currency';
+import { triggerSelectionHaptic } from '@/utils/haptics';
+
+const POP_SPRING = {
+  damping: 12,
+  stiffness: 320,
+  mass: 0.75,
+} as const;
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -30,6 +46,174 @@ function parseWeightInt(value: string | undefined): number {
 
 function getClaimedQuantity(item: DraftItem): number {
   return Object.values(item.assignments).reduce((sum, w) => sum + parseWeightInt(w), 0);
+}
+
+interface AssignItemRowProps {
+  item: DraftItem;
+  participantRef: string;
+  participantName: string;
+  participantNameMap: Map<string, string>;
+  onToggle: (itemRef: string, participantRef: string) => void;
+  onSetWeight: (itemRef: string, participantRef: string, weight: number) => void;
+}
+
+function AssignItemRow({
+  item,
+  participantRef,
+  participantName,
+  participantNameMap,
+  onToggle,
+  onSetWeight,
+}: AssignItemRowProps) {
+  const reducedMotion = useReducedMotion();
+  const badgeScale = useSharedValue(1);
+
+  const badgeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: badgeScale.value }],
+  }));
+
+  const triggerBadgePop = () => {
+    triggerSelectionHaptic();
+    if (reducedMotion) {
+      badgeScale.set(1);
+      return;
+    }
+    badgeScale.set(
+      withSequence(withTiming(1.16, { duration: 75 }), withSpring(1, POP_SPRING)),
+    );
+  };
+
+  const lineTotal = BigInt(item.unitPrice || '0') * BigInt(item.quantity);
+  const myQty = parseWeightInt(item.assignments[participantRef]);
+  const totalClaimed = getClaimedQuantity(item);
+  const remainingQty = Math.max(0, item.quantity - totalClaimed);
+
+  const othersSummary = Object.entries(item.assignments)
+    .filter(([pRef]) => pRef !== participantRef)
+    .map(([pRef, w]) => {
+      const name = participantNameMap.get(pRef) ?? 'Guest';
+      const qty = parseWeightInt(w);
+      return item.quantity > 1 ? `${name} ×${qty}` : name;
+    })
+    .join(', ');
+
+  return (
+    <View className="flex-row items-center justify-between gap-3 border-b border-border-subtle pb-3 last:border-b-0 last:pb-0">
+      <View className="flex-1 gap-0.5">
+        <Text className="text-[15px] font-medium leading-[20px] text-ink-primary">
+          {item.quantity > 1 ? `${item.quantity}× ` : ''}
+          {item.name}
+        </Text>
+        <View className="flex-row flex-wrap items-center gap-1.5">
+          <CurrencyText amount={lineTotal} size="meta" tone="muted" />
+          {item.quantity > 1 ? (
+            <Text className="text-[12px] text-ink-secondary">
+              ({formatBigIntRupiah(BigInt(item.unitPrice || '0'))}/ea)
+            </Text>
+          ) : null}
+        </View>
+        {item.quantity > 1 ? (
+          <Text
+            className={`text-[12px] ${
+              remainingQty > 0 ? 'text-accent-sky' : 'text-ink-secondary'
+            }`}
+          >
+            {remainingQty > 0 ? `${remainingQty} of ${item.quantity} left` : 'All assigned'}
+            {othersSummary ? ` · Also: ${othersSummary}` : ''}
+          </Text>
+        ) : othersSummary ? (
+          <Text className="text-[12px] text-accent-sky">
+            {myQty > 0 ? `Shared with ${othersSummary}` : `Also selected by ${othersSummary}`}
+          </Text>
+        ) : null}
+      </View>
+
+      {item.quantity > 1 ? (
+        <View className="flex-row items-center gap-1.5">
+          <Pressable
+            onPress={() => {
+              triggerBadgePop();
+              onSetWeight(item.ref, participantRef, Math.max(0, myQty - 1));
+            }}
+            disabled={myQty <= 0}
+            accessibilityRole="button"
+            accessibilityLabel={`Decrease ${item.name} for ${participantName}`}
+            className={`h-11 w-11 items-center justify-center rounded-pill border border-border-subtle bg-canvas ${
+              myQty <= 0 ? 'opacity-40' : ''
+            }`}
+          >
+            <Minus size={16} color={DARK_FOREST_COLORS.text.primary} />
+          </Pressable>
+          <Animated.View
+            style={badgeAnimatedStyle}
+            className={`min-w-[34px] items-center justify-center rounded-pill border px-2 py-1 ${
+              myQty > 0
+                ? 'border-accent-lime bg-surface-secondary'
+                : 'border-border-subtle bg-canvas'
+            }`}
+          >
+            <Text
+              className={`text-center font-numeric-semibold text-[15px] ${
+                myQty > 0 ? 'text-accent-lime' : 'text-ink-primary'
+              }`}
+            >
+              {myQty}
+            </Text>
+          </Animated.View>
+          <Pressable
+            onPress={() => {
+              triggerBadgePop();
+              onSetWeight(item.ref, participantRef, myQty + 1);
+            }}
+            disabled={remainingQty <= 0}
+            accessibilityRole="button"
+            accessibilityLabel={`Increase ${item.name} for ${participantName}`}
+            className={`h-11 w-11 items-center justify-center rounded-pill ${
+              remainingQty <= 0
+                ? 'border border-border-subtle bg-canvas opacity-40'
+                : 'bg-accent-lime'
+            }`}
+          >
+            <Plus
+              size={16}
+              color={
+                remainingQty <= 0
+                  ? DARK_FOREST_COLORS.text.secondary
+                  : DARK_FOREST_COLORS.text.onLime
+              }
+            />
+          </Pressable>
+        </View>
+      ) : (
+        <Animated.View style={badgeAnimatedStyle}>
+          <Pressable
+            onPress={() => {
+              triggerBadgePop();
+              onToggle(item.ref, participantRef);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: myQty > 0 }}
+            accessibilityLabel={`${myQty > 0 ? 'Remove' : 'Add'} ${item.name} for ${participantName}`}
+            className={`min-h-[44px] flex-row items-center justify-center rounded-pill px-4 ${
+              myQty > 0 ? 'bg-accent-lime' : 'border border-border-subtle bg-canvas'
+            }`}
+          >
+            {myQty > 0 ? (
+              <>
+                <Check size={14} color={DARK_FOREST_COLORS.text.onLime} />
+                <Text className="ml-1 text-[13px] font-semibold text-ink-on-lime">Added</Text>
+              </>
+            ) : (
+              <>
+                <Plus size={14} color={DARK_FOREST_COLORS.text.primary} />
+                <Text className="ml-1 text-[13px] font-semibold text-ink-primary">Add</Text>
+              </>
+            )}
+          </Pressable>
+        </Animated.View>
+      )}
+    </View>
+  );
 }
 
 export default function AssignParticipantOrdersScreen() {
@@ -57,6 +241,24 @@ export default function AssignParticipantOrdersScreen() {
     return items.reduce((sum, item) => sum + parseWeightInt(item.assignments[participant.ref]), 0);
   }, [items, participant]);
 
+  const assignedSubtotal = useMemo(() => {
+    if (!participant) return 0n;
+    let total = 0n;
+    for (const item of items) {
+      const myQty = parseWeightInt(item.assignments[participant.ref]);
+      if (myQty <= 0) continue;
+      const unitPrice = /^\d+$/.test(item.unitPrice) ? BigInt(item.unitPrice) : 0n;
+      const lineTotal = unitPrice * BigInt(item.quantity);
+      const totalClaimed = getClaimedQuantity(item);
+      if (item.quantity > 1 && totalClaimed <= item.quantity) {
+        total += unitPrice * BigInt(myQty);
+      } else if (totalClaimed > 0) {
+        total += (lineTotal * BigInt(myQty)) / BigInt(totalClaimed);
+      }
+    }
+    return total;
+  }, [items, participant]);
+
   if (!participant) {
     return (
       <ScreenContainer edges={[]} bottomPadding={48}>
@@ -73,148 +275,47 @@ export default function AssignParticipantOrdersScreen() {
   return (
     <ScreenContainer edges={[]} bottomPadding={48}>
       <View className="gap-5">
-        <View className="flex-row items-center gap-3">
-          <InitialAvatar initials={getInitials(participant.displayName)} size={40} selected />
-          <View className="flex-1">
-            <Text className="font-display-bold text-[24px] leading-[30px] tracking-[-0.48px] text-ink-primary">
-              {participant.displayName}
-            </Text>
-            <Text className="text-[13px] text-ink-secondary">
-              {selectedCount} selected
-            </Text>
+        <FadeInEntrance delay={0} className="gap-3">
+          <View className="flex-row items-center gap-3">
+            <InitialAvatar initials={getInitials(participant.displayName)} size={40} selected />
+            <View className="flex-1">
+              <Text
+                className="font-display-bold text-[24px] leading-[30px] tracking-[-0.48px] text-ink-primary"
+                numberOfLines={1}
+              >
+                {participant.displayName}
+              </Text>
+              <Text className="text-[13px] text-ink-secondary">{selectedCount} selected</Text>
+            </View>
           </View>
-        </View>
 
-        <Card variant="surface" className="gap-3">
-          {items.length === 0 ? (
-            <Text className="text-[13px] text-ink-secondary">
-              No items on this receipt.
+          <Card variant="secondary" className="flex-row items-center justify-between gap-3">
+            <Text className="text-[12px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
+              Assigned Subtotal
             </Text>
-          ) : (
-            items.map((item) => {
-              const lineTotal = BigInt(item.unitPrice || '0') * BigInt(item.quantity);
-              const myQty = parseWeightInt(item.assignments[participant.ref]);
-              const totalClaimed = getClaimedQuantity(item);
-              const remainingQty = Math.max(0, item.quantity - totalClaimed);
+            <CurrencyText amount={assignedSubtotal} size="title" tone="lime" animated />
+          </Card>
+        </FadeInEntrance>
 
-              const othersSummary = Object.entries(item.assignments)
-                .filter(([pRef]) => pRef !== participant.ref)
-                .map(([pRef, w]) => {
-                  const name = participantNameMap.get(pRef) ?? 'Guest';
-                  const qty = parseWeightInt(w);
-                  return item.quantity > 1 ? `${name} ×${qty}` : name;
-                })
-                .join(', ');
-
-              return (
-                <View
+        <FadeInEntrance delay={60}>
+          <Card variant="surface" className="gap-3">
+            {items.length === 0 ? (
+              <Text className="text-[13px] text-ink-secondary">No items on this receipt.</Text>
+            ) : (
+              items.map((item) => (
+                <AssignItemRow
                   key={item.ref}
-                  className="flex-row items-center justify-between gap-3 border-b border-border-subtle pb-3 last:border-b-0 last:pb-0"
-                >
-                  <View className="flex-1 gap-0.5">
-                    <Text className="text-[15px] font-medium leading-[20px] text-ink-primary">
-                      {item.quantity > 1 ? `${item.quantity}× ` : ''}
-                      {item.name}
-                    </Text>
-                    <View className="flex-row flex-wrap items-center gap-1.5">
-                      <CurrencyText amount={lineTotal} size="meta" tone="muted" />
-                      {item.quantity > 1 ? (
-                        <Text className="text-[12px] text-ink-secondary">
-                          ({formatBigIntRupiah(BigInt(item.unitPrice || '0'))}/ea)
-                        </Text>
-                      ) : null}
-                    </View>
-                    {item.quantity > 1 ? (
-                      <Text
-                        className={`text-[12px] ${
-                          remainingQty > 0 ? 'text-accent-sky' : 'text-ink-secondary'
-                        }`}
-                      >
-                        {remainingQty > 0 ? `${remainingQty} of ${item.quantity} left` : 'All assigned'}
-                        {othersSummary ? ` · Also: ${othersSummary}` : ''}
-                      </Text>
-                    ) : othersSummary ? (
-                      <Text className="text-[12px] text-accent-sky">
-                        {myQty > 0 ? `Shared with ${othersSummary}` : `Also selected by ${othersSummary}`}
-                      </Text>
-                    ) : null}
-                  </View>
-
-                  {item.quantity > 1 ? (
-                    <View className="flex-row items-center gap-1.5">
-                      <Pressable
-                        onPress={() =>
-                          setItemAssignmentWeight(item.ref, participant.ref, Math.max(0, myQty - 1))
-                        }
-                        disabled={myQty <= 0}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Decrease ${item.name} for ${participant.displayName}`}
-                        className={`h-11 w-11 items-center justify-center rounded-pill border border-border-subtle bg-canvas ${
-                          myQty <= 0 ? 'opacity-40' : ''
-                        }`}
-                      >
-                        <Minus size={16} color={DARK_FOREST_COLORS.text.primary} />
-                      </Pressable>
-                      <Text className="min-w-[24px] text-center font-numeric-semibold text-[15px] text-ink-primary">
-                        {myQty}
-                      </Text>
-                      <Pressable
-                        onPress={() =>
-                          setItemAssignmentWeight(item.ref, participant.ref, myQty + 1)
-                        }
-                        disabled={remainingQty <= 0}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Increase ${item.name} for ${participant.displayName}`}
-                        className={`h-11 w-11 items-center justify-center rounded-pill ${
-                          remainingQty <= 0
-                            ? 'border border-border-subtle bg-canvas opacity-40'
-                            : 'bg-accent-lime'
-                        }`}
-                      >
-                        <Plus
-                          size={16}
-                          color={
-                            remainingQty <= 0
-                              ? DARK_FOREST_COLORS.text.secondary
-                              : DARK_FOREST_COLORS.text.onLime
-                          }
-                        />
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <Pressable
-                      onPress={() => toggleItemAssignment(item.ref, participant.ref)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: myQty > 0 }}
-                      accessibilityLabel={`${myQty > 0 ? 'Remove' : 'Add'} ${item.name} for ${participant.displayName}`}
-                      className={`min-h-[44px] flex-row items-center justify-center rounded-pill px-4 ${
-                        myQty > 0
-                          ? 'bg-accent-lime'
-                          : 'border border-border-subtle bg-canvas'
-                      }`}
-                    >
-                      {myQty > 0 ? (
-                        <>
-                          <Check size={14} color={DARK_FOREST_COLORS.text.onLime} />
-                          <Text className="ml-1 text-[13px] font-semibold text-ink-on-lime">
-                            Added
-                          </Text>
-                        </>
-                      ) : (
-                        <>
-                          <Plus size={14} color={DARK_FOREST_COLORS.text.primary} />
-                          <Text className="ml-1 text-[13px] font-semibold text-ink-primary">
-                            Add
-                          </Text>
-                        </>
-                      )}
-                    </Pressable>
-                  )}
-                </View>
-              );
-            })
-          )}
-        </Card>
+                  item={item}
+                  participantRef={participant.ref}
+                  participantName={participant.displayName}
+                  participantNameMap={participantNameMap}
+                  onToggle={toggleItemAssignment}
+                  onSetWeight={setItemAssignmentWeight}
+                />
+              ))
+            )}
+          </Card>
+        </FadeInEntrance>
 
         <Button label="Done" variant="lime" fullWidth onPress={() => router.back()} />
       </View>

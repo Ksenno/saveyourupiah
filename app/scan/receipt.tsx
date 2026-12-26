@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
+  type LayoutChangeEvent,
   Platform,
   Pressable,
   Switch,
@@ -9,6 +11,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
@@ -28,7 +39,12 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CurrencyText } from '@/components/ui/CurrencyText';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
+import { FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import {
+  SlidingSegmentedControl,
+  type SegmentedOption,
+} from '@/components/ui/SlidingSegmentedControl';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
 import { listMyFriends } from '@/lib/api/friends';
@@ -44,6 +60,9 @@ import { useSplitDraftStore, type DraftItem, type SplitMode } from '@/store/useS
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
 import { calculateSplitBill, SplitCalculationError } from '@/utils/calculateSplitBill';
 import { formatRupiah } from '@/utils/currency';
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
+
+type ScanStep = 'idle' | 'compressing' | 'extracting';
 
 const MODES: { id: SplitMode; label: string; description: string }[] = [
   {
@@ -57,6 +76,157 @@ const MODES: { id: SplitMode; label: string; description: string }[] = [
     description: 'Tax and service split evenly across everyone.',
   },
 ];
+
+const MODE_OPTIONS: readonly SegmentedOption<SplitMode>[] = MODES.map((mode) => ({
+  value: mode.id,
+  label: mode.label,
+}));
+
+interface ReceiptScanLaserFrameProps {
+  isScanning: boolean;
+  scanStep: ScanStep;
+  imageUri: string | null;
+}
+
+function ReceiptScanLaserFrame({ isScanning, scanStep, imageUri }: ReceiptScanLaserFrameProps) {
+  const reducedMotion = useReducedMotion();
+  const [frameHeight, setFrameHeight] = useState(210);
+  const laserY = useSharedValue(0);
+
+  useEffect(() => {
+    if (!isScanning) {
+      cancelAnimation(laserY);
+      laserY.set(0);
+      return;
+    }
+
+    const travelDistance = Math.max(0, frameHeight - 2);
+    if (reducedMotion || travelDistance <= 0) {
+      cancelAnimation(laserY);
+      laserY.set(Math.round(travelDistance / 2));
+      return;
+    }
+
+    laserY.set(0);
+    laserY.set(
+      withRepeat(
+        withTiming(travelDistance, {
+          duration: 1450,
+          easing: Easing.inOut(Easing.quad),
+        }),
+        -1,
+        true,
+      ),
+    );
+
+    return () => {
+      cancelAnimation(laserY);
+    };
+  }, [frameHeight, isScanning, laserY, reducedMotion]);
+
+  const laserAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: laserY.value }],
+  }));
+
+  const handleFrameLayout = (event: LayoutChangeEvent) => {
+    const nextHeight = Math.round(event.nativeEvent.layout.height);
+    if (nextHeight > 0 && nextHeight !== frameHeight) {
+      setFrameHeight(nextHeight);
+    }
+  };
+
+  const statusText =
+    scanStep === 'extracting' ? 'Extracting items & totals...' : 'Compressing receipt image...';
+  const stepBadge = scanStep === 'extracting' ? 'Step 2 of 2' : 'Step 1 of 2';
+
+  return (
+    <View className="gap-3.5 py-1">
+      <View
+        onLayout={handleFrameLayout}
+        className="relative h-[210px] overflow-hidden rounded-card border border-border-subtle bg-canvas"
+      >
+        {imageUri ? (
+          <>
+            <Image
+              source={{ uri: imageUri }}
+              accessibilityLabel="Receipt image being scanned"
+              className="h-full w-full"
+              resizeMode="cover"
+            />
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+                backgroundColor: 'rgba(17, 26, 20, 0.35)',
+              }}
+            />
+          </>
+        ) : (
+          <View className="flex-1 justify-center gap-3 px-6">
+            <View className="h-3 w-1/2 rounded-[4px] bg-surface" />
+            <View className="h-2.5 w-full rounded-[4px] bg-surface-secondary" />
+            <View className="h-2.5 w-5/6 rounded-[4px] bg-surface-secondary" />
+            <View className="h-2.5 w-2/3 rounded-[4px] bg-surface-secondary" />
+            <View className="mt-2 h-3 w-3/4 rounded-[4px] bg-surface" />
+          </View>
+        )}
+
+        {/* Crisp flat viewfinder corner brackets */}
+        <View
+          pointerEvents="none"
+          className="absolute left-3 top-3 h-4 w-4 border-l-2 border-t-2 border-accent-lime"
+        />
+        <View
+          pointerEvents="none"
+          className="absolute right-3 top-3 h-4 w-4 border-r-2 border-t-2 border-accent-lime"
+        />
+        <View
+          pointerEvents="none"
+          className="absolute bottom-3 left-3 h-4 w-4 border-b-2 border-l-2 border-accent-lime"
+        />
+        <View
+          pointerEvents="none"
+          className="absolute bottom-3 right-3 h-4 w-4 border-b-2 border-r-2 border-accent-lime"
+        />
+
+        {/* Flat 2px Lemon Lime horizontal laser scan bar */}
+        {isScanning ? (
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[
+              {
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 2,
+                backgroundColor: DARK_FOREST_COLORS.accent.lime,
+              },
+              laserAnimatedStyle,
+            ]}
+          />
+        ) : null}
+      </View>
+
+      <View className="items-center gap-1.5">
+        <StatusPill label={stepBadge} tone="darkSky" />
+        <Text
+          accessibilityRole="text"
+          accessibilityLiveRegion="polite"
+          className="text-center text-[15px] font-semibold leading-[20px] text-ink-primary"
+        >
+          {statusText}
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -124,6 +294,8 @@ export default function ScanReceiptScreen() {
   const [newItemQty, setNewItemQty] = useState('1');
   const [newItemPrice, setNewItemPrice] = useState('');
 
+  const [scanStep, setScanStep] = useState<ScanStep>('idle');
+  const [scanPreviewUri, setScanPreviewUri] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedBill, setSavedBill] = useState<CreatedSplitBillResult | null>(null);
@@ -141,8 +313,11 @@ export default function ScanReceiptScreen() {
       if (!user) {
         throw new EdgeApiError('UNAUTHENTICATED', 'Sign in on Profile to scan receipts with AI.');
       }
+      setScanPreviewUri(localUri);
+      setScanStep('compressing');
       const uploaded = await compressAndUploadReceipt(user.id, localUri);
       setReceiptImagePath(uploaded.path);
+      setScanStep('extracting');
       return scanReceipt(uploaded.path, uploaded.mimeType);
     },
     onSuccess: (receipt) => {
@@ -152,6 +327,7 @@ export default function ScanReceiptScreen() {
       setIsAddingItem(false);
       setIsAddingParticipantInReview(false);
       setEditingItemRef(null);
+      triggerNotificationHaptic('success');
     },
     onError: (err) => {
       const message =
@@ -159,8 +335,15 @@ export default function ScanReceiptScreen() {
           ? err.message
           : 'Could not read this receipt automatically. Try a clearer photo or enter items manually.';
       setScanError(message);
+      triggerNotificationHaptic('error');
+    },
+    onSettled: () => {
+      setScanStep('idle');
+      setScanPreviewUri(null);
     },
   });
+
+  const isScanning = scanMutation.isPending || scanStep !== 'idle';
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -230,9 +413,11 @@ export default function ScanReceiptScreen() {
         initialPaid[p.participant_id] = false;
       }
       setPaidMap(initialPaid);
+      triggerNotificationHaptic('success');
     },
     onError: (err) => {
       setSaveError(err instanceof Error ? err.message : 'Failed to save split bill.');
+      triggerNotificationHaptic('error');
     },
   });
 
@@ -283,9 +468,12 @@ export default function ScanReceiptScreen() {
   };
 
   const handleResetToCapture = () => {
+    triggerSelectionHaptic();
     resetDraft();
     setSavedBill(null);
     setPaidMap({});
+    setScanStep('idle');
+    setScanPreviewUri(null);
     setScanError(null);
     setSaveError(null);
     setIsEditingCharges(false);
@@ -297,6 +485,7 @@ export default function ScanReceiptScreen() {
   const handleAddPersonByName = () => {
     const clean = personNameInput.trim();
     if (!clean) return;
+    triggerSelectionHaptic();
     addParticipant({
       userId: null,
       guestName: clean,
@@ -310,6 +499,7 @@ export default function ScanReceiptScreen() {
     const qty = Math.max(1, Number.parseInt(newItemQty, 10) || 1);
     const price = parseInputDigits(newItemPrice);
     if (!cleanName) return;
+    triggerSelectionHaptic();
     addItem({
       name: cleanName,
       quantity: qty,
@@ -322,6 +512,7 @@ export default function ScanReceiptScreen() {
   };
 
   const handleTogglePaid = async (participantId: string) => {
+    triggerSelectionHaptic();
     const current = Boolean(paidMap[participantId]);
     const next = !current;
     setTogglingParticipantId(participantId);
@@ -437,86 +628,92 @@ export default function ScanReceiptScreen() {
     return (
       <ScreenContainer edges={[]} bottomPadding={48}>
         <View className="gap-5">
-          <View className="gap-2">
+          <FadeInEntrance delay={0} className="gap-2">
             <StatusPill label="Saved & Ready to Share" tone="sky" />
             <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
               {title.trim() || 'Shared Bill'}
             </Text>
-            <View className="flex-row items-baseline gap-1.5">
+            <View className="flex-row items-baseline gap-2">
               <Text className="text-[13px] text-ink-secondary">Total:</Text>
-              <CurrencyText amount={savedBill.grand_total} size="row" tone="light" />
+              <CurrencyText amount={savedBill.grand_total} size="title" tone="light" animated />
             </View>
-          </View>
+          </FadeInEntrance>
 
-          <Card variant="focalLime" className="gap-2">
-            <Text className="font-display text-[12px] uppercase tracking-[0.6px] text-ink-on-lime">
-              Shareable Bill Link
-            </Text>
-            <Text className="text-[14px] font-medium leading-[20px] text-ink-on-lime" selectable>
-              {savedBill.share_url}
-            </Text>
-            <Text className="text-[12px] leading-[16px] text-ink-on-lime opacity-80">
-              Friends transfer directly outside the app.
-            </Text>
-          </Card>
+          <FadeInEntrance delay={60}>
+            <Card variant="focalLime" className="gap-2">
+              <Text className="font-display text-[12px] uppercase tracking-[0.6px] text-ink-on-lime">
+                Shareable Bill Link
+              </Text>
+              <Text className="text-[14px] font-medium leading-[20px] text-ink-on-lime" selectable>
+                {savedBill.share_url}
+              </Text>
+              <Text className="text-[12px] leading-[16px] text-ink-on-lime opacity-80">
+                Friends transfer directly outside the app.
+              </Text>
+            </Card>
+          </FadeInEntrance>
 
-          <Card variant="surface" className="gap-3">
-            <Text className="font-display text-[16px] text-ink-primary">
-              Participant Payment Status
-            </Text>
-            {savedBill.participants.map((p) => {
-              const isPaid = Boolean(paidMap[p.participant_id]);
-              const isBusy = togglingParticipantId === p.participant_id;
-              return (
-                <View
-                  key={p.participant_id}
-                  className="flex-row items-center justify-between border-b border-border-subtle py-2.5 last:border-b-0"
-                >
-                  <View className="flex-1 flex-row items-center gap-3 pr-2">
-                    <InitialAvatar initials={getInitials(p.display_name)} size={36} />
-                    <View className="flex-1">
-                      <Text
-                        className="text-[15px] font-medium leading-[20px] text-ink-primary"
-                        numberOfLines={1}
-                      >
-                        {p.display_name}
-                      </Text>
-                      <CurrencyText amount={p.calculated_total} size="meta" tone="muted" />
-                    </View>
-                  </View>
-                  <Pressable
-                    onPress={() => handleTogglePaid(p.participant_id)}
-                    disabled={isBusy}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Mark ${p.display_name} as ${isPaid ? 'unpaid' : 'paid'}`}
-                    className={`min-h-[44px] flex-row items-center justify-center rounded-pill px-4 ${
-                      isPaid ? 'bg-accent-lime' : 'border border-border-subtle bg-canvas'
-                    }`}
+          <FadeInEntrance delay={120}>
+            <Card variant="surface" className="gap-3">
+              <Text className="font-display text-[16px] text-ink-primary">
+                Participant Payment Status
+              </Text>
+              {savedBill.participants.map((p) => {
+                const isPaid = Boolean(paidMap[p.participant_id]);
+                const isBusy = togglingParticipantId === p.participant_id;
+                return (
+                  <View
+                    key={p.participant_id}
+                    className="flex-row items-center justify-between border-b border-border-subtle py-2.5 last:border-b-0"
                   >
-                    {isBusy ? (
-                      <ActivityIndicator
-                        size="small"
-                        color={
-                          isPaid ? DARK_FOREST_COLORS.text.onLime : DARK_FOREST_COLORS.text.primary
-                        }
-                      />
-                    ) : (
-                      <>
-                        {isPaid ? <Check size={14} color={DARK_FOREST_COLORS.text.onLime} /> : null}
+                    <View className="flex-1 flex-row items-center gap-3 pr-2">
+                      <InitialAvatar initials={getInitials(p.display_name)} size={36} />
+                      <View className="flex-1">
                         <Text
-                          className={`ml-1 text-[13px] font-semibold ${
-                            isPaid ? 'text-ink-on-lime' : 'text-ink-primary'
-                          }`}
+                          className="text-[15px] font-medium leading-[20px] text-ink-primary"
+                          numberOfLines={1}
                         >
-                          {isPaid ? 'Paid' : 'Mark Paid'}
+                          {p.display_name}
                         </Text>
-                      </>
-                    )}
-                  </Pressable>
-                </View>
-              );
-            })}
-          </Card>
+                        <CurrencyText amount={p.calculated_total} size="meta" tone="muted" />
+                      </View>
+                    </View>
+                    <Pressable
+                      onPress={() => handleTogglePaid(p.participant_id)}
+                      disabled={isBusy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Mark ${p.display_name} as ${isPaid ? 'unpaid' : 'paid'}`}
+                      className={`min-h-[44px] flex-row items-center justify-center rounded-pill px-4 ${
+                        isPaid ? 'bg-accent-lime' : 'border border-border-subtle bg-canvas'
+                      }`}
+                    >
+                      {isBusy ? (
+                        <ActivityIndicator
+                          size="small"
+                          color={
+                            isPaid ? DARK_FOREST_COLORS.text.onLime : DARK_FOREST_COLORS.text.primary
+                          }
+                        />
+                      ) : (
+                        <>
+                          {isPaid ? (
+                            <Check size={14} color={DARK_FOREST_COLORS.text.onLime} />
+                          ) : null}
+                          <Text
+                            className={`ml-1 text-[13px] font-semibold ${
+                              isPaid ? 'text-ink-on-lime' : 'text-ink-primary'
+                            }`}
+                          >
+                            {isPaid ? 'Paid' : 'Mark Paid'}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </Card>
+          </FadeInEntrance>
 
           {saveError ? (
             <Card variant="secondary" className="border-status-error">
@@ -585,14 +782,15 @@ export default function ScanReceiptScreen() {
                   {availableFriends.map((friend) => (
                     <Pressable
                       key={friend.user_id}
-                      onPress={() =>
+                      onPress={() => {
+                        triggerSelectionHaptic();
                         addParticipant({
                           userId: friend.user_id,
                           guestName: null,
                           displayName: friend.display_name,
-                        })
-                      }
-                      className="min-h-[36px] flex-row items-center rounded-pill border border-border-subtle bg-canvas px-3"
+                        });
+                      }}
+                      className="min-h-[44px] flex-row items-center rounded-pill border border-border-subtle bg-canvas px-3.5"
                     >
                       <Text className="text-[12px] font-medium text-ink-primary">
                         + {friend.display_name}
@@ -614,10 +812,13 @@ export default function ScanReceiptScreen() {
                       {p.displayName}
                     </Text>
                     <Pressable
-                      onPress={() => removeParticipant(p.ref)}
+                      onPress={() => {
+                        triggerSelectionHaptic();
+                        removeParticipant(p.ref);
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`Remove ${p.displayName}`}
-                      hitSlop={8}
+                      hitSlop={10}
                     >
                       <X size={14} color={DARK_FOREST_COLORS.text.secondary} />
                     </Pressable>
@@ -629,13 +830,12 @@ export default function ScanReceiptScreen() {
 
           {/* 2. Snap Receipt */}
           <Card variant="surface" className="gap-4 p-5">
-            {scanMutation.isPending ? (
-              <View className="items-center gap-3 py-6">
-                <ActivityIndicator size="large" color={DARK_FOREST_COLORS.accent.lime} />
-                <Text className="text-[16px] font-semibold text-ink-primary">
-                  Reading receipt...
-                </Text>
-              </View>
+            {isScanning ? (
+              <ReceiptScanLaserFrame
+                isScanning={isScanning}
+                scanStep={scanStep}
+                imageUri={scanPreviewUri}
+              />
             ) : (
               <>
                 <Text className="font-display text-[16px] text-ink-primary">
@@ -727,9 +927,12 @@ export default function ScanReceiptScreen() {
               Ordered Items ({items.length})
             </Text>
             <Pressable
-              onPress={() => setIsEditingCharges((prev) => !prev)}
+              onPress={() => {
+                triggerSelectionHaptic();
+                setIsEditingCharges((prev) => !prev);
+              }}
               accessibilityRole="button"
-              className="min-h-[36px] flex-row items-center gap-1 px-1.5"
+              className="min-h-[44px] flex-row items-center gap-1 px-1.5"
             >
               <Pencil size={13} color={DARK_FOREST_COLORS.accent.sky} />
               <Text className="text-[12px] font-semibold text-accent-sky">
@@ -995,15 +1198,21 @@ export default function ScanReceiptScreen() {
             <View className="flex-row items-center gap-2">
               {participants.length > 0 && items.length > 0 ? (
                 <Pressable
-                  onPress={assignAllItemsEqually}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    assignAllItemsEqually();
+                  }}
                   accessibilityRole="button"
-                  className="min-h-[40px] justify-center rounded-pill border border-border-subtle bg-canvas px-3"
+                  className="min-h-[44px] justify-center rounded-pill border border-border-subtle bg-canvas px-3.5"
                 >
                   <Text className="text-[12px] font-semibold text-accent-sky">Split all</Text>
                 </Pressable>
               ) : null}
               <Pressable
-                onPress={() => setIsAddingParticipantInReview((prev) => !prev)}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setIsAddingParticipantInReview((prev) => !prev);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Add person"
                 className="h-11 w-11 items-center justify-center rounded-pill bg-accent-lime"
@@ -1051,13 +1260,14 @@ export default function ScanReceiptScreen() {
                     <Pressable
                       key={friend.user_id}
                       onPress={() => {
+                        triggerSelectionHaptic();
                         addParticipant({
                           userId: friend.user_id,
                           guestName: null,
                           displayName: friend.display_name,
                         });
                       }}
-                      className="min-h-[36px] flex-row items-center rounded-pill border border-border-subtle bg-surface px-3"
+                      className="min-h-[44px] flex-row items-center rounded-pill border border-border-subtle bg-surface px-3.5"
                     >
                       <Text className="text-[12px] font-medium text-ink-primary">
                         + {friend.display_name}
@@ -1084,12 +1294,13 @@ export default function ScanReceiptScreen() {
                     className="flex-row items-center gap-2 rounded-input border border-border-subtle bg-canvas px-3 py-2.5"
                   >
                     <Pressable
-                      onPress={() =>
+                      onPress={() => {
+                        triggerSelectionHaptic();
                         router.push({
                           pathname: '/scan/assign/[ref]',
                           params: { ref: p.ref },
-                        })
-                      }
+                        });
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`Assign orders for ${p.displayName}`}
                       className="min-h-[44px] flex-1 flex-row items-center gap-3"
@@ -1118,10 +1329,13 @@ export default function ScanReceiptScreen() {
                     </Pressable>
 
                     <Pressable
-                      onPress={() => removeParticipant(p.ref)}
+                      onPress={() => {
+                        triggerSelectionHaptic();
+                        removeParticipant(p.ref);
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`Remove ${p.displayName}`}
-                      className="min-h-[40px] min-w-[36px] items-center justify-center"
+                      className="min-h-[44px] min-w-[44px] items-center justify-center"
                     >
                       <X size={15} color={DARK_FOREST_COLORS.text.secondary} />
                     </Pressable>
@@ -1133,80 +1347,66 @@ export default function ScanReceiptScreen() {
         </Card>
 
         {/* Tax Mode & Live Breakdown */}
-        <Card variant="focalLime" className="gap-3">
-          <View
-            className="flex-row rounded-input bg-ink-on-lime/10 p-1"
-            accessibilityRole="tablist"
-            accessibilityLabel="Tax split mode"
-          >
-            {MODES.map((mode) => {
-              const isSelected = splitMode === mode.id;
-              return (
-                <Pressable
-                  key={mode.id}
-                  onPress={() => setSplitMode(mode.id)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isSelected }}
-                  className={`min-h-[40px] flex-1 items-center justify-center rounded-[8px] px-2 ${
-                    isSelected ? 'bg-ink-on-lime' : ''
-                  }`}
-                >
-                  <Text
-                    className={`text-[12px] font-semibold ${
-                      isSelected ? 'text-accent-lime' : 'text-ink-on-lime'
-                    }`}
-                  >
-                    {mode.label}
+        <FadeInEntrance delay={60}>
+          <Card variant="focalLime" className="gap-3">
+            <SlidingSegmentedControl
+              options={MODE_OPTIONS}
+              value={splitMode}
+              onChange={setSplitMode}
+              accent="lime"
+              accessibilityLabel="Tax split mode"
+            />
+
+            {activeMode ? (
+              <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime opacity-80">
+                {activeMode.description}
+              </Text>
+            ) : null}
+
+            {previewState.result ? (
+              <>
+                <View className="flex-row items-baseline justify-between">
+                  <CurrencyText
+                    amount={previewState.result.grandTotal}
+                    size="hero"
+                    tone="onLime"
+                    animated
+                  />
+                  <Text className="text-[12px] font-medium text-ink-on-lime opacity-80">
+                    {activeMode?.label}
                   </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {activeMode ? (
-            <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime opacity-80">
-              {activeMode.description}
-            </Text>
-          ) : null}
-
-          {previewState.result ? (
-            <>
-              <View className="flex-row items-baseline justify-between">
-                <CurrencyText amount={previewState.result.grandTotal} size="hero" tone="onLime" />
-                <Text className="text-[12px] font-medium text-ink-on-lime opacity-80">
-                  {activeMode?.label}
-                </Text>
-              </View>
-              <View className="gap-1.5">
-                {previewState.result.participants.map((row) => {
-                  const p = participants.find((item) => item.ref === row.ref);
-                  return (
-                    <View
-                      key={row.ref}
-                      className="flex-row items-center justify-between border-t border-ink-on-lime/15 pt-1.5"
-                    >
-                      <Text className="text-[14px] font-medium text-ink-on-lime">
-                        {p?.displayName ?? row.ref}
-                      </Text>
-                      <CurrencyText amount={row.calculatedTotal} size="row" tone="onLime" />
-                    </View>
-                  );
-                })}
-              </View>
-              {partialQuantityWarnings.length > 0 ? (
-                <Text className="text-[12px] font-semibold text-ink-on-lime opacity-80">
-                  Still unassigned: {partialQuantityWarnings.join(', ')}
-                </Text>
-              ) : null}
-            </>
-          ) : (
-            <Text className="text-[14px] font-medium leading-[20px] text-ink-on-lime">
-              {unassignedCount > 0
-                ? `${unassignedCount} item${unassignedCount === 1 ? '' : 's'} unassigned`
-                : (previewState.error ?? 'Assign items to see totals')}
-            </Text>
-          )}
-        </Card>
+                </View>
+                <View className="gap-1.5">
+                  {previewState.result.participants.map((row) => {
+                    const p = participants.find((item) => item.ref === row.ref);
+                    return (
+                      <View
+                        key={row.ref}
+                        className="flex-row items-center justify-between border-t border-ink-on-lime/15 pt-1.5"
+                      >
+                        <Text className="text-[14px] font-medium text-ink-on-lime">
+                          {p?.displayName ?? row.ref}
+                        </Text>
+                        <CurrencyText amount={row.calculatedTotal} size="row" tone="onLime" />
+                      </View>
+                    );
+                  })}
+                </View>
+                {partialQuantityWarnings.length > 0 ? (
+                  <Text className="text-[12px] font-semibold text-ink-on-lime opacity-80">
+                    Still unassigned: {partialQuantityWarnings.join(', ')}
+                  </Text>
+                ) : null}
+              </>
+            ) : (
+              <Text className="text-[14px] font-medium leading-[20px] text-ink-on-lime">
+                {unassignedCount > 0
+                  ? `${unassignedCount} item${unassignedCount === 1 ? '' : 's'} unassigned`
+                  : (previewState.error ?? 'Assign items to see totals')}
+              </Text>
+            )}
+          </Card>
+        </FadeInEntrance>
 
         {user ? (
           <Card variant="surface" className="flex-row items-center justify-between gap-3">
@@ -1220,7 +1420,10 @@ export default function ScanReceiptScreen() {
             </View>
             <Switch
               value={publicPayoutInfoEnabled}
-              onValueChange={setPublicPayoutInfoEnabled}
+              onValueChange={(nextValue) => {
+                triggerSelectionHaptic();
+                setPublicPayoutInfoEnabled(nextValue);
+              }}
               trackColor={{
                 false: DARK_FOREST_COLORS.bg.surfaceSecondary,
                 true: DARK_FOREST_COLORS.accent.lime,

@@ -1,20 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Platform, Pressable, Share, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Download,
-  QrCode,
-  RefreshCw,
-  Share2,
-} from 'lucide-react-native';
+import { Check, ChevronDown, Copy, Download, QrCode, RefreshCw, Share2 } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
 import { CurrencyText } from '@/components/ui/CurrencyText';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
+import { AnimatedAccordion, FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { EmptyStateCard, ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -27,6 +26,7 @@ import {
   type PublicPayoutMethod,
 } from '@/lib/api/publicBill';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
+import { triggerSelectionHaptic } from '@/utils/haptics';
 
 function getInitials(name: string): string {
   const parts = name
@@ -97,6 +97,12 @@ export default function PublicBillScreen() {
   const token = rawToken?.trim() ?? '';
 
   const [itemsExpanded, setItemsExpanded] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const chevronProgress = useSharedValue(0);
+  const chevronAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${chevronProgress.value * 180}deg` }],
+  }));
+
   const [copiedMethodKey, setCopiedMethodKey] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [qrisMedia, setQrisMedia] = useState<PublicBillQrisMedia | null>(null);
@@ -140,10 +146,27 @@ export default function PublicBillScreen() {
 
   const isQrisExpired = Boolean(qrisMedia && qrisExpiresAt && qrisNow >= qrisExpiresAt);
 
+  const handleToggleItems = () => {
+    triggerSelectionHaptic();
+    const nextExpanded = !itemsExpanded;
+    setItemsExpanded(nextExpanded);
+    if (reducedMotion) {
+      chevronProgress.set(nextExpanded ? 1 : 0);
+      return;
+    }
+    chevronProgress.set(
+      withTiming(nextExpanded ? 1 : 0, {
+        duration: 240,
+        easing: Easing.bezier(0.25, 1, 0.5, 1),
+      }),
+    );
+  };
+
   const handleLoadQris = async () => {
     if (!token || qrisLoading) {
       return;
     }
+    triggerSelectionHaptic();
     setQrisLoading(true);
     setQrisError(null);
     try {
@@ -168,6 +191,7 @@ export default function PublicBillScreen() {
     if (!accountText) {
       return;
     }
+    triggerSelectionHaptic();
     const outcome = await copyOrShareText(accountText, `${method.provider} Account Number`);
     if (outcome === 'copied') {
       setCopiedMethodKey(key);
@@ -197,6 +221,7 @@ export default function PublicBillScreen() {
     if (!token) {
       return;
     }
+    triggerSelectionHaptic();
     const webOrigin = getWebOrigin();
     const resolvedOrigin = (webOrigin ?? process.env.EXPO_PUBLIC_APP_URL ?? '')
       .trim()
@@ -307,107 +332,111 @@ export default function PublicBillScreen() {
 
         <View className="overflow-hidden rounded-hero border border-border-subtle bg-surface">
           {/* Focal Lemon Lime Hero Block (Rule 1: dark forest ink only) */}
-          <View className="gap-3.5 bg-accent-lime p-5">
-            <View className="flex-row items-start justify-between gap-3">
-              <View className="flex-1 gap-1">
-                <Text className="font-display-bold text-[24px] leading-[30px] tracking-[-0.48px] text-ink-on-lime">
-                  {bill.title}
-                </Text>
-                <Text className="text-[13px] font-medium leading-[18px] text-ink-on-lime-muted">
-                  Split Bill • {formatBillDate(bill.created_at)}
-                </Text>
+          <FadeInEntrance delay={0}>
+            <View className="gap-3.5 bg-accent-lime p-5">
+              <View className="flex-row items-start justify-between gap-3">
+                <View className="flex-1 gap-1">
+                  <Text className="font-display-bold text-[24px] leading-[30px] tracking-[-0.48px] text-ink-on-lime">
+                    {bill.title}
+                  </Text>
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-on-lime-muted">
+                    Split Bill • {formatBillDate(bill.created_at)}
+                  </Text>
+                </View>
+                <View className="rounded-pill bg-surface px-2.5 py-1">
+                  <Text className="text-[11px] font-semibold leading-[14px] tracking-[0.33px] text-ink-primary">
+                    {splitModeLabel}
+                  </Text>
+                </View>
               </View>
-              <View className="rounded-pill bg-surface px-2.5 py-1">
-                <Text className="text-[11px] font-semibold leading-[14px] tracking-[0.33px] text-ink-primary">
-                  {splitModeLabel}
-                </Text>
+
+              <CurrencyText amount={bill.grand_total} size="hero" tone="onLime" animated />
+
+              <View className="gap-1.5 border-t border-ink-on-lime/15 pt-3">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
+                    Subtotal
+                  </Text>
+                  <CurrencyText amount={bill.subtotal} size="meta" tone="onLime" />
+                </View>
+                {taxAmount > 0n ? (
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
+                      Tax
+                    </Text>
+                    <CurrencyText amount={bill.tax_amount} size="meta" tone="onLime" />
+                  </View>
+                ) : null}
+                {serviceAmount > 0n ? (
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
+                      Service
+                    </Text>
+                    <CurrencyText amount={bill.service_amount} size="meta" tone="onLime" />
+                  </View>
+                ) : null}
+                {discountAmount > 0n ? (
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
+                      Discount
+                    </Text>
+                    <CurrencyText amount={bill.discount_amount} size="meta" tone="onLime" negative />
+                  </View>
+                ) : null}
               </View>
             </View>
-
-            <CurrencyText amount={bill.grand_total} size="hero" tone="onLime" />
-
-            <View className="gap-1.5 border-t border-ink-on-lime/15 pt-3">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
-                  Subtotal
-                </Text>
-                <CurrencyText amount={bill.subtotal} size="meta" tone="onLime" />
-              </View>
-              {taxAmount > 0n ? (
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
-                    Tax
-                  </Text>
-                  <CurrencyText amount={bill.tax_amount} size="meta" tone="onLime" />
-                </View>
-              ) : null}
-              {serviceAmount > 0n ? (
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
-                    Service
-                  </Text>
-                  <CurrencyText amount={bill.service_amount} size="meta" tone="onLime" />
-                </View>
-              ) : null}
-              {discountAmount > 0n ? (
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
-                    Discount
-                  </Text>
-                  <CurrencyText amount={bill.discount_amount} size="meta" tone="onLime" negative />
-                </View>
-              ) : null}
-            </View>
-          </View>
+          </FadeInEntrance>
 
           {/* Per-Person Breakdown */}
-          <View className="px-5 py-3">
-            <Text className="pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
-              Per-Person Breakdown
-            </Text>
+          <FadeInEntrance delay={60}>
+            <View className="px-5 py-3">
+              <Text className="pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
+                Per-Person Breakdown
+              </Text>
 
-            {participants.map((participant, index) => (
-              <View
-                key={`${participant.display_name}-${index}`}
-                className={`flex-row items-center justify-between gap-3 py-3.5 ${
-                  index > 0 ? 'border-t border-border-subtle' : ''
-                }`}
-              >
-                <View className="flex-1 flex-row items-center gap-3">
-                  <InitialAvatar
-                    initials={getInitials(participant.display_name)}
-                    size={36}
-                    accessibilityLabel={participant.display_name}
-                  />
-                  <View className="flex-1 gap-1">
-                    <Text
-                      className="text-[15px] font-medium leading-[20px] text-ink-primary"
-                      numberOfLines={1}
-                    >
-                      {participant.display_name}
-                    </Text>
-                    <View className="flex-row items-center gap-2">
-                      <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                        {participant.item_count}{' '}
-                        {participant.item_count === 1 ? 'item' : 'items'}
+              {participants.map((participant, index) => (
+                <View
+                  key={`${participant.display_name}-${index}`}
+                  className={`flex-row items-center justify-between gap-3 py-3.5 ${
+                    index > 0 ? 'border-t border-border-subtle' : ''
+                  }`}
+                >
+                  <View className="flex-1 flex-row items-center gap-3">
+                    <InitialAvatar
+                      initials={getInitials(participant.display_name)}
+                      size={36}
+                      accessibilityLabel={participant.display_name}
+                    />
+                    <View className="flex-1 gap-1">
+                      <Text
+                        className="text-[15px] font-medium leading-[20px] text-ink-primary"
+                        numberOfLines={1}
+                      >
+                        {participant.display_name}
                       </Text>
-                      <StatusPill
-                        label={participant.is_paid ? 'Paid' : 'Unpaid'}
-                        tone={participant.is_paid ? 'sky' : 'darkSky'}
-                      />
+                      <View className="flex-row items-center gap-2">
+                        <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                          {participant.item_count}{' '}
+                          {participant.item_count === 1 ? 'item' : 'items'}
+                        </Text>
+                        <StatusPill
+                          label={participant.is_paid ? 'Paid' : 'Unpaid'}
+                          tone={participant.is_paid ? 'sky' : 'darkSky'}
+                        />
+                      </View>
                     </View>
                   </View>
-                </View>
 
-                <CurrencyText amount={participant.calculated_total} size="row" tone="light" />
-              </View>
-            ))}
-          </View>
+                  <CurrencyText amount={participant.calculated_total} size="row" tone="light" />
+                </View>
+              ))}
+            </View>
+          </FadeInEntrance>
 
           {/* Collapsible Receipt Items */}
           <View className="border-t border-border-subtle px-5 py-3">
             <Pressable
-              onPress={() => setItemsExpanded((prev) => !prev)}
+              onPress={handleToggleItems}
               accessibilityRole="button"
               accessibilityState={{ expanded: itemsExpanded }}
               accessibilityLabel={`Toggle receipt items (${items.length})`}
@@ -416,22 +445,16 @@ export default function PublicBillScreen() {
               <Text className="font-display text-[15px] leading-[20px] text-ink-primary">
                 Receipt Items ({items.length})
               </Text>
-              {itemsExpanded ? (
-                <ChevronUp
-                  size={18}
-                  color={DARK_FOREST_COLORS.text.secondary}
-                  strokeWidth={ICON_STROKE_WIDTH}
-                />
-              ) : (
+              <Animated.View style={chevronAnimatedStyle}>
                 <ChevronDown
                   size={18}
                   color={DARK_FOREST_COLORS.text.secondary}
                   strokeWidth={ICON_STROKE_WIDTH}
                 />
-              )}
+              </Animated.View>
             </Pressable>
 
-            {itemsExpanded ? (
+            <AnimatedAccordion expanded={itemsExpanded}>
               <View className="mt-2 gap-2.5 border-t border-border-subtle pt-3">
                 {items.map((item, idx) => {
                   const lineTotal = BigInt(item.quantity) * parsePositiveBigInt(item.unit_price);
@@ -456,123 +479,128 @@ export default function PublicBillScreen() {
                   );
                 })}
               </View>
-            ) : null}
+            </AnimatedAccordion>
           </View>
 
           {/* Payout Section: strictly hidden unless payout.enabled === true */}
           {payout.enabled && (transferMethods.length > 0 || payout.qris_available) ? (
-            <View className="mx-4 mb-4 gap-4 rounded-card border border-border-subtle bg-surface-secondary p-4">
-              <Text className="text-[12px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
-                Transfer to Host
-              </Text>
+            <FadeInEntrance delay={120}>
+              <View className="mx-4 mb-4 gap-4 rounded-card border border-border-subtle bg-surface-secondary p-4">
+                <Text className="text-[12px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
+                  Transfer to Host
+                </Text>
 
-              {transferMethods.map((method, idx) => {
-                const methodKey = `${method.provider}-${method.account_number ?? idx}`;
-                const isCopied = copiedMethodKey === methodKey;
-                return (
+                {transferMethods.map((method, idx) => {
+                  const methodKey = `${method.provider}-${method.account_number ?? idx}`;
+                  const isCopied = copiedMethodKey === methodKey;
+                  return (
+                    <View
+                      key={methodKey}
+                      className={`flex-row items-center justify-between gap-3 ${
+                        idx > 0 ? 'border-t border-border-subtle pt-3' : ''
+                      }`}
+                    >
+                      <View className="flex-1 gap-0.5">
+                        <Text className="text-[15px] font-semibold leading-[20px] text-ink-primary">
+                          {method.provider} {method.account_number}
+                        </Text>
+                        {method.account_name ? (
+                          <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                            a/n {method.account_name}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Button
+                        label={isCopied ? 'Copied' : 'Copy'}
+                        variant="sky"
+                        size="compact"
+                        haptic={false}
+                        icon={
+                          isCopied ? (
+                            <Check
+                              size={15}
+                              color={DARK_FOREST_COLORS.text.onSky}
+                              strokeWidth={ICON_STROKE_WIDTH}
+                            />
+                          ) : (
+                            <Copy
+                              size={15}
+                              color={DARK_FOREST_COLORS.text.onSky}
+                              strokeWidth={ICON_STROKE_WIDTH}
+                            />
+                          )
+                        }
+                        onPress={() => void handleCopyMethod(method, methodKey)}
+                        accessibilityLabel={`Copy ${method.provider} account number`}
+                      />
+                    </View>
+                  );
+                })}
+
+                {payout.qris_available ? (
                   <View
-                    key={methodKey}
-                    className={`flex-row items-center justify-between gap-3 ${
-                      idx > 0 ? 'border-t border-border-subtle pt-3' : ''
+                    className={`gap-3 ${
+                      transferMethods.length > 0 ? 'border-t border-border-subtle pt-3.5' : ''
                     }`}
                   >
-                    <View className="flex-1 gap-0.5">
-                      <Text className="text-[15px] font-semibold leading-[20px] text-ink-primary">
-                        {method.provider} {method.account_number}
-                      </Text>
-                      {method.account_name ? (
-                        <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                          a/n {method.account_name}
+                    {qrisMedia ? (
+                      <View className="items-center gap-3">
+                        <View className="rounded-input bg-white p-3">
+                          <Image
+                            source={{ uri: qrisMedia.signedUrl }}
+                            accessibilityLabel="Host QRIS payment code"
+                            style={{ width: 200, height: 200 }}
+                            resizeMode="contain"
+                          />
+                        </View>
+                        <Text className="text-center text-[12px] font-normal leading-[16px] text-ink-secondary">
+                          {isQrisExpired
+                            ? 'This temporary QRIS link has expired. Tap refresh to load a new one.'
+                            : `Temporary QRIS image • Valid for ~${Math.max(1, qrisRemainingMinutes)} min`}
                         </Text>
-                      ) : null}
-                    </View>
-                    <Button
-                      label={isCopied ? 'Copied' : 'Copy'}
-                      variant="sky"
-                      size="compact"
-                      icon={
-                        isCopied ? (
-                          <Check
-                            size={15}
-                            color={DARK_FOREST_COLORS.text.onSky}
-                            strokeWidth={ICON_STROKE_WIDTH}
-                          />
-                        ) : (
-                          <Copy
-                            size={15}
-                            color={DARK_FOREST_COLORS.text.onSky}
-                            strokeWidth={ICON_STROKE_WIDTH}
-                          />
-                        )
-                      }
-                      onPress={() => void handleCopyMethod(method, methodKey)}
-                      accessibilityLabel={`Copy ${method.provider} account number`}
-                    />
-                  </View>
-                );
-              })}
-
-              {payout.qris_available ? (
-                <View
-                  className={`gap-3 ${
-                    transferMethods.length > 0 ? 'border-t border-border-subtle pt-3.5' : ''
-                  }`}
-                >
-                  {qrisMedia ? (
-                    <View className="items-center gap-3">
-                      <View className="rounded-input bg-white p-3">
-                        <Image
-                          source={{ uri: qrisMedia.signedUrl }}
-                          accessibilityLabel="Host QRIS payment code"
-                          style={{ width: 200, height: 200 }}
-                          resizeMode="contain"
+                        <Button
+                          label={qrisLoading ? 'Refreshing...' : 'Refresh QRIS'}
+                          variant="forest"
+                          size="compact"
+                          haptic={false}
+                          disabled={qrisLoading}
+                          icon={
+                            <RefreshCw
+                              size={15}
+                              color={DARK_FOREST_COLORS.text.primary}
+                              strokeWidth={ICON_STROKE_WIDTH}
+                            />
+                          }
+                          onPress={() => void handleLoadQris()}
                         />
                       </View>
-                      <Text className="text-center text-[12px] font-normal leading-[16px] text-ink-secondary">
-                        {isQrisExpired
-                          ? 'This temporary QRIS link has expired. Tap refresh to load a new one.'
-                          : `Temporary QRIS image • Valid for ~${Math.max(1, qrisRemainingMinutes)} min`}
-                      </Text>
+                    ) : (
                       <Button
-                        label={qrisLoading ? 'Refreshing...' : 'Refresh QRIS'}
+                        label={qrisLoading ? 'Loading QRIS...' : 'Show QRIS'}
                         variant="forest"
                         size="compact"
+                        haptic={false}
                         disabled={qrisLoading}
                         icon={
-                          <RefreshCw
-                            size={15}
+                          <QrCode
+                            size={16}
                             color={DARK_FOREST_COLORS.text.primary}
                             strokeWidth={ICON_STROKE_WIDTH}
                           />
                         }
                         onPress={() => void handleLoadQris()}
                       />
-                    </View>
-                  ) : (
-                    <Button
-                      label={qrisLoading ? 'Loading QRIS...' : 'Show QRIS'}
-                      variant="forest"
-                      size="compact"
-                      disabled={qrisLoading}
-                      icon={
-                        <QrCode
-                          size={16}
-                          color={DARK_FOREST_COLORS.text.primary}
-                          strokeWidth={ICON_STROKE_WIDTH}
-                        />
-                      }
-                      onPress={() => void handleLoadQris()}
-                    />
-                  )}
+                    )}
 
-                  {qrisError ? (
-                    <Text className="text-[12px] font-normal leading-[16px] text-status-error">
-                      {qrisError}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-            </View>
+                    {qrisError ? (
+                      <Text className="text-[12px] font-normal leading-[16px] text-status-error">
+                        {qrisError}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            </FadeInEntrance>
           ) : null}
         </View>
 
@@ -582,6 +610,7 @@ export default function PublicBillScreen() {
             label={shareFeedback ?? 'Share Link'}
             variant="lime"
             fullWidth
+            haptic={false}
             icon={
               <Share2
                 size={18}
