@@ -39,7 +39,7 @@
 | `text.onWhite` | `#111A14` | `17, 26, 20` | Text & icons on `#EFEFEF` secondary CTAs | `15.46:1` (AAA) |
 | `status.error` | `#F87171` | `248, 113, 113` | Validation errors, rejected proof, OCR failures | `6.42:1` on `#111A14` / `4.69:1` on `#203627` |
 
-**No Gradient Policy:** Do NOT add linear, radial, or mesh gradients to app backgrounds, cards, buttons, or headers. All surfaces use flat solid fills from the table above.
+**No Gradient Policy:** Do NOT add linear, radial, or mesh gradients to app backgrounds, cards, buttons, or headers. All surfaces use flat solid fills from the table above. *Approved single-element exception (owner override, R-01/R-13/R-37):* the Bottom Tab Bar active spotlight uses a soft radial SVG light wash (`#E8FF40`, `20% -> 0%` opacity with a tight core) radiating beneath the top indicator strip strictly to highlight the active tab destination.
 
 ### 2.2. Light Editorial Tokens (Versi B, Documented for Future Toggle)
 
@@ -128,7 +128,7 @@ These two rules are **hard constraints** for all UI design, components, NativeWi
 
 ### 6.1. Bottom Tab Bar (4 Tabs + Center Scan Trigger)
 - Height: `64px` + safe-area inset bottom.
-- Surface: Solid `#0D140F` with `1px solid #203627` top border (zero glass blur).
+- Surface: Solid `#0D140F` with `1px solid #203627` top border (zero glass blur), plus a single sliding recessed `#E8FF40` top indicator strip (`32x3px`) casting a soft radial SVG light wash onto the active icon.
 - Destinations (1:1 with `PLAN_AWAL.md`, zero dead links):
   1. `Home` (Pending settlements summary, active shared goals preview, recent split bills)
   2. `Goals` (Shared Goals list: Mode A & Mode B)
