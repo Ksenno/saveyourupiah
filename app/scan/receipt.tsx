@@ -72,7 +72,7 @@ const MODES: { id: SplitMode; label: string; description: string }[] = [
   },
   {
     id: 'equal',
-    label: 'Equal Split',
+    label: 'Equal Tax',
     description: 'Tax and service split evenly across everyone.',
   },
 ];
@@ -266,6 +266,9 @@ export default function ScanReceiptScreen() {
   const discountAmount = useSplitDraftStore((s) => s.discountAmount);
   const publicPayoutInfoEnabled = useSplitDraftStore((s) => s.publicPayoutInfoEnabled);
   const hasEnteredReview = useSplitDraftStore((s) => s.hasEnteredReview);
+  const scanConfidence = useSplitDraftStore((s) => s.scanConfidence);
+  const scanNotes = useSplitDraftStore((s) => s.scanNotes);
+  const scanWarningDismissed = useSplitDraftStore((s) => s.scanWarningDismissed);
   const participants = useSplitDraftStore((s) => s.participants);
   const items = useSplitDraftStore((s) => s.items);
 
@@ -273,6 +276,7 @@ export default function ScanReceiptScreen() {
   const setSplitMode = useSplitDraftStore((s) => s.setSplitMode);
   const setReceiptImagePath = useSplitDraftStore((s) => s.setReceiptImagePath);
   const setHasEnteredReview = useSplitDraftStore((s) => s.setHasEnteredReview);
+  const dismissScanWarning = useSplitDraftStore((s) => s.dismissScanWarning);
   const setCharges = useSplitDraftStore((s) => s.setCharges);
   const setPublicPayoutInfoEnabled = useSplitDraftStore((s) => s.setPublicPayoutInfoEnabled);
   const addParticipant = useSplitDraftStore((s) => s.addParticipant);
@@ -327,7 +331,7 @@ export default function ScanReceiptScreen() {
       setIsAddingItem(false);
       setIsAddingParticipantInReview(false);
       setEditingItemRef(null);
-      triggerNotificationHaptic('success');
+      triggerNotificationHaptic(receipt.confidence === 'medium' ? 'warning' : 'success');
     },
     onError: (err) => {
       const message =
@@ -622,6 +626,20 @@ export default function ScanReceiptScreen() {
   const hasTax = BigInt(taxAmount || '0') > 0n;
   const hasService = BigInt(serviceAmount || '0') > 0n;
   const hasDiscount = BigInt(discountAmount || '0') > 0n;
+  const hasCharges = hasTax || hasService;
+  const allEqualSubtotals = useMemo(() => {
+    const rows = previewState.result?.participants ?? [];
+    if (rows.length < 2) return false;
+    const first = rows[0]?.itemSubtotal ?? 0n;
+    return rows.every((row) => row.itemSubtotal === first);
+  }, [previewState.result]);
+  const sameResultHint = previewState.result
+    ? !hasCharges
+      ? 'No tax or service charge on this bill, so both modes give the same totals.'
+      : allEqualSubtotals
+        ? 'Everyone has the same item subtotal, so both modes give the same totals.'
+        : null
+    : null;
 
   // Step 3: Saved & Shareable Link View
   if (savedBill) {
@@ -919,6 +937,44 @@ export default function ScanReceiptScreen() {
             <Text className="text-[12px] font-semibold text-ink-primary">Rescan</Text>
           </Pressable>
         </View>
+
+        {scanConfidence === 'medium' && !scanWarningDismissed ? (
+          <FadeInEntrance delay={0}>
+            <Card variant="secondary" className="gap-2.5 border-accent-sky/60">
+              <View className="flex-row items-center justify-between gap-2">
+                <StatusPill label="Double-Check Prices" tone="sky" />
+                <Pressable
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    dismissScanWarning();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss scan review notice"
+                  hitSlop={10}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center rounded-pill"
+                >
+                  <X size={16} color={DARK_FOREST_COLORS.text.secondary} />
+                </Pressable>
+              </View>
+              <Text className="text-[13px] leading-[18px] text-ink-primary">
+                Some parts of this receipt were slightly unclear. Verify each item price, tax, and
+                total before splitting.
+              </Text>
+              {scanNotes.length > 0 ? (
+                <View className="gap-1 border-t border-border-subtle pt-2">
+                  {scanNotes.map((note, idx) => (
+                    <Text
+                      key={`${idx}-${note}`}
+                      className="text-[12px] leading-[17px] text-ink-secondary"
+                    >
+                      • {note}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+            </Card>
+          </FadeInEntrance>
+        ) : null}
 
         {/* Top Section: Ordered Items List ONLY (No assignment controls here) */}
         <Card variant="surface" className="gap-3">
@@ -1363,6 +1419,14 @@ export default function ScanReceiptScreen() {
               </Text>
             ) : null}
 
+            {sameResultHint ? (
+              <View className="rounded-input border border-ink-on-lime/20 bg-ink-on-lime/10 px-3 py-2">
+                <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime">
+                  {sameResultHint}
+                </Text>
+              </View>
+            ) : null}
+
             {previewState.result ? (
               <>
                 <View className="flex-row items-baseline justify-between">
@@ -1370,24 +1434,41 @@ export default function ScanReceiptScreen() {
                     amount={previewState.result.grandTotal}
                     size="hero"
                     tone="onLime"
-                    animated
                   />
                   <Text className="text-[12px] font-medium text-ink-on-lime opacity-80">
                     {activeMode?.label}
                   </Text>
                 </View>
-                <View className="gap-1.5">
+                <View className="gap-2">
                   {previewState.result.participants.map((row) => {
                     const p = participants.find((item) => item.ref === row.ref);
+                    const taxAndService = row.taxShare + row.serviceShare;
+                    const breakdownParts = [
+                      `Items ${formatRupiah(Number(row.itemSubtotal))}`,
+                      hasCharges ? `Tax/Svc +${formatRupiah(Number(taxAndService))}` : null,
+                      row.discountShare > 0n
+                        ? `Disc -${formatRupiah(Number(row.discountShare))}`
+                        : null,
+                    ].filter(Boolean);
                     return (
                       <View
                         key={row.ref}
-                        className="flex-row items-center justify-between border-t border-ink-on-lime/15 pt-1.5"
+                        className="flex-row items-center justify-between gap-2 border-t border-ink-on-lime/15 pt-2"
                       >
-                        <Text className="text-[14px] font-medium text-ink-on-lime">
-                          {p?.displayName ?? row.ref}
-                        </Text>
-                        <CurrencyText amount={row.calculatedTotal} size="row" tone="onLime" />
+                        <View className="flex-1 gap-0.5">
+                          <Text className="text-[14px] font-semibold text-ink-on-lime">
+                            {p?.displayName ?? row.ref}
+                          </Text>
+                          <Text className="text-[11px] font-medium leading-[15px] text-ink-on-lime-muted">
+                            {breakdownParts.join(' • ')}
+                          </Text>
+                        </View>
+                        <CurrencyText
+                          amount={row.calculatedTotal}
+                          size="row"
+                          tone="onLime"
+                          animated
+                        />
                       </View>
                     );
                   })}

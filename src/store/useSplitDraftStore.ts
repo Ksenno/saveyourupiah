@@ -28,12 +28,16 @@ interface SplitDraftState {
   discountAmount: string;
   publicPayoutInfoEnabled: boolean;
   hasEnteredReview: boolean;
+  scanConfidence: ScannedReceipt['confidence'] | null;
+  scanNotes: string[];
+  scanWarningDismissed: boolean;
   participants: DraftParticipant[];
   items: DraftItem[];
   setTitle: (title: string) => void;
   setSplitMode: (mode: SplitMode) => void;
   setReceiptImagePath: (path: string | null) => void;
   setHasEnteredReview: (entered: boolean) => void;
+  dismissScanWarning: () => void;
   setCharges: (charges: {
     taxAmount?: string;
     serviceAmount?: string;
@@ -76,6 +80,9 @@ const initialState = {
   discountAmount: '0',
   publicPayoutInfoEnabled: false,
   hasEnteredReview: false,
+  scanConfidence: null as ScannedReceipt['confidence'] | null,
+  scanNotes: [] as string[],
+  scanWarningDismissed: false,
   participants: [] as DraftParticipant[],
   items: [] as DraftItem[],
 };
@@ -86,6 +93,7 @@ export const useSplitDraftStore = create<SplitDraftState>((set) => ({
   setSplitMode: (splitMode) => set({ splitMode }),
   setReceiptImagePath: (receiptImagePath) => set({ receiptImagePath }),
   setHasEnteredReview: (hasEnteredReview) => set({ hasEnteredReview }),
+  dismissScanWarning: () => set({ scanWarningDismissed: true }),
   setCharges: (charges) =>
     set((state) => ({
       taxAmount:
@@ -228,9 +236,15 @@ export const useSplitDraftStore = create<SplitDraftState>((set) => ({
         assignments: {},
       }));
       const detectedTitle = receipt.merchant_name?.trim();
+      const cleanedNotes = (receipt.notes ?? [])
+        .map((note) => note.trim())
+        .filter((note) => note.length > 0);
       return {
         title: detectedTitle && detectedTitle.length > 0 ? detectedTitle : state.title,
         hasEnteredReview: true,
+        scanConfidence: receipt.confidence,
+        scanNotes: cleanedNotes,
+        scanWarningDismissed: false,
         items: nextItems,
         taxAmount: sanitizeDigits(receipt.tax_amount),
         serviceAmount: sanitizeDigits(receipt.service_amount),

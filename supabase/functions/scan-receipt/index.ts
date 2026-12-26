@@ -9,9 +9,9 @@ import {
   jsonError,
   jsonSuccess,
 } from '../_shared/http.ts';
+import { validateReceiptArithmetic } from '../_shared/validateScannedReceipt.ts';
 
 const MAX_FILE_BYTES = 5_242_880; // 5 MB
-const MAX_BIGINT = 9_223_372_036_854_775_807n;
 
 const RequestSchema = z.object({
   receipt_path: z.string().trim().min(3).max(255),
@@ -67,10 +67,17 @@ const RECEIPT_JSON_SCHEMA = {
     service_amount: { type: 'string' },
     discount_amount: { type: 'string' },
     grand_total: { type: 'string' },
-    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+    confidence: {
+      type: 'string',
+      enum: ['high', 'medium', 'low'],
+      description:
+        'Use "low" if any price, quantity, subtotal, or grand total is blurry, cropped, or unreadable; "medium" if totals are legible and consistent but some text needs user review; "high" only if everything is sharp and completely visible.',
+    },
     notes: {
       type: 'array',
       items: { type: 'string' },
+      description:
+        'Short user-facing notes about any unclear text, faint digits, or cropped edges. Empty array if confidence is "high".',
     },
   },
   required: [
@@ -132,44 +139,6 @@ function extractInteractionText(payload: unknown): string | null {
   }
 
   return null;
-}
-
-function validateReceiptArithmetic(receipt: z.infer<typeof ReceiptResultSchema>): boolean {
-  try {
-    let itemsSum = 0n;
-    for (const item of receipt.items) {
-      const price = BigInt(item.unit_price);
-      if (price > MAX_BIGINT) return false;
-      const line = price * BigInt(item.qty);
-      if (line > MAX_BIGINT) return false;
-      itemsSum += line;
-      if (itemsSum > MAX_BIGINT) return false;
-    }
-
-    const subtotal = BigInt(receipt.subtotal);
-    const tax = BigInt(receipt.tax_amount);
-    const service = BigInt(receipt.service_amount);
-    const discount = BigInt(receipt.discount_amount);
-    const grandTotal = BigInt(receipt.grand_total);
-
-    if (
-      subtotal > MAX_BIGINT ||
-      tax > MAX_BIGINT ||
-      service > MAX_BIGINT ||
-      discount > MAX_BIGINT ||
-      grandTotal > MAX_BIGINT
-    ) {
-      return false;
-    }
-
-    if (discount > subtotal + tax + service) {
-      return false;
-    }
-
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -322,7 +291,11 @@ Deno.serve(async (req: Request) => {
     'All monetary values MUST be whole Indonesian Rupiah integer strings containing digits only (no "Rp", dots, commas, or decimals).',
     'For each line item, unit_price is the price per single unit (if the receipt shows line total for qty > 1, divide by qty).',
     'If tax, service charge, or discount is not present on the receipt, output "0".',
-    'Do NOT invent items. If the image is blurry, cropped, unreadable, or not a receipt, set confidence to "low" and explain briefly in notes.',
+    'NEVER invent items, NEVER guess blurry/faded/double-exposed/shadowed digits, and NEVER fabricate a subtotal or grand_total if the bottom total section is cropped or missing.',
+    'Confidence rules:',
+    '- Set confidence to "low" if ANY item price, quantity, subtotal, or grand total is blurry, faded, shadowed, occluded, cropped, or unreadable, OR if the image is not a receipt. Briefly explain what is unclear in notes.',
+    '- Set confidence to "medium" ONLY when all item prices, subtotal, and grand total are legible and mathematically consistent, but minor text (such as an item name or merchant name) is slightly unclear or a faint digit required careful reading. List every uncertain item or field in notes.',
+    '- Set confidence to "high" ONLY when all item names, quantities, prices, charges, subtotal, and grand total are sharp, completely visible, and mathematically consistent.',
   ].join(' ');
 
   const startedAt = Date.now();
@@ -454,10 +427,30 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  if (validated.data.confidence === 'low' || !validateReceiptArithmetic(validated.data)) {
+  if (validated.data.confidence === 'low') {
+    console.warn('scan-receipt rejected_low_confidence', {
+      request_id: requestId,
+      notes_count: validated.data.notes.length,
+    });
     return jsonError(
       'RECEIPT_UNREADABLE',
-      'This receipt image is too unclear to trust automatically. Please enter items manually.',
+      'This receipt image is too unclear or cropped to read reliably. Take a sharper photo with all prices and the total visible, or enter items manually.',
+      422,
+      requestId,
+      false,
+    );
+  }
+
+  const arithmeticCheck = validateReceiptArithmetic(validated.data);
+  if (!arithmeticCheck.ok) {
+    console.warn('scan-receipt rejected_arithmetic_mismatch', {
+      request_id: requestId,
+      reason: arithmeticCheck.reason,
+      confidence: validated.data.confidence,
+    });
+    return jsonError(
+      'RECEIPT_UNREADABLE',
+      'Extracted receipt prices did not match the printed totals. Take a clearer photo or enter items manually.',
       422,
       requestId,
       false,
