@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
+import { AnimatedAccordion, FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import { SlidingSegmentedControl } from '@/components/ui/SlidingSegmentedControl';
 import { ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
@@ -19,6 +21,12 @@ import {
   type PayoutMethod,
 } from '@/lib/api/profile';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
+
+const AUTH_MODE_OPTIONS = [
+  { value: 'signin', label: 'Sign In' },
+  { value: 'signup', label: 'Create Account' },
+] as const;
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -103,20 +111,24 @@ function AuthFormCard() {
 
     if (!email.trim() || !password) {
       setErrorMessage('Enter both your email address and password.');
+      triggerNotificationHaptic('error');
       return;
     }
     if (mode === 'signup') {
       const formatError = validateUsernameFormat(cleanUsername);
       if (formatError) {
         setErrorMessage(formatError);
+        triggerNotificationHaptic('error');
         return;
       }
       if (usernameStatus === 'taken') {
         setErrorMessage(`@${cleanUsername} is already taken. Choose another username.`);
+        triggerNotificationHaptic('error');
         return;
       }
       if (password.length < 6) {
         setErrorMessage('Password must be at least 6 characters.');
+        triggerNotificationHaptic('error');
         return;
       }
     }
@@ -127,6 +139,9 @@ function AuthFormCard() {
         const result = await signInWithEmail(email, password);
         if (result.error) {
           setErrorMessage(result.error);
+          triggerNotificationHaptic('error');
+        } else {
+          triggerNotificationHaptic('success');
         }
       } else {
         const result = await signUpWithEmail(email, password, {
@@ -135,8 +150,12 @@ function AuthFormCard() {
         });
         if (result.error) {
           setErrorMessage(result.error);
-        } else if (result.needsEmailConfirmation) {
-          setInfoMessage('Check your email to confirm your account, then sign in here.');
+          triggerNotificationHaptic('error');
+        } else {
+          triggerNotificationHaptic('success');
+          if (result.needsEmailConfirmation) {
+            setInfoMessage('Check your email to confirm your account, then sign in here.');
+          }
         }
       }
     } finally {
@@ -153,95 +172,71 @@ function AuthFormCard() {
 
   return (
     <Card variant="surface" className="gap-4">
-      <View
-        className="flex-row rounded-input bg-canvas p-1"
-        accessibilityRole="tablist"
-        accessibilityLabel="Authentication mode"
-      >
-        {(
-          [
-            { key: 'signin', label: 'Sign In' },
-            { key: 'signup', label: 'Create Account' },
-          ] as const
-        ).map((tab) => {
-          const selected = mode === tab.key;
-          return (
-            <Pressable
-              key={tab.key}
-              onPress={() => {
-                setMode(tab.key);
-                setErrorMessage(null);
-                setInfoMessage(null);
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              className={`min-h-[44px] flex-1 items-center justify-center rounded-[8px] px-3 ${
-                selected ? 'bg-accent-sky' : ''
-              }`}
-            >
-              <Text
-                className={`text-[13px] font-semibold leading-[18px] ${
-                  selected ? 'text-ink-on-sky' : 'text-ink-secondary'
-                }`}
-              >
-                {tab.label}
+      <View>
+        <SlidingSegmentedControl
+          options={AUTH_MODE_OPTIONS}
+          value={mode}
+          onChange={(nextMode) => {
+            setMode(nextMode);
+            setErrorMessage(null);
+            setInfoMessage(null);
+          }}
+          accent="lime"
+          accessibilityLabel="Authentication mode"
+        />
+
+        <AnimatedAccordion expanded={mode === 'signup'}>
+          <View className="gap-4 pt-4">
+            <View className="gap-1.5">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Display Name
               </Text>
-            </Pressable>
-          );
-        })}
+              <TextInput
+                value={fullName}
+                onChangeText={setFullName}
+                placeholder="Your Name"
+                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                accessibilityLabel="Display Name"
+                className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+              />
+            </View>
+
+            <View className="gap-1.5">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Username
+              </Text>
+              <TextInput
+                value={username}
+                onChangeText={(text) => setUsername(text.toLowerCase().replace(/\s+/g, ''))}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={24}
+                placeholder="your_username"
+                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                accessibilityLabel="Username"
+                className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+              />
+              {usernameStatus === 'idle' ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                  3 to 24 lowercase letters, numbers, or underscores.
+                </Text>
+              ) : usernameStatus === 'checking' ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                  Checking availability...
+                </Text>
+              ) : usernameStatus === 'available' ? (
+                <Text className="text-[13px] font-medium leading-[18px] text-accent-sky">
+                  @{normalizeUsername(username)} is available
+                </Text>
+              ) : usernameError ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                  {usernameError}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </AnimatedAccordion>
       </View>
-
-      {mode === 'signup' ? (
-        <>
-          <View className="gap-1.5">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Display Name
-            </Text>
-            <TextInput
-              value={fullName}
-              onChangeText={setFullName}
-              placeholder="Your Name"
-              placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-              accessibilityLabel="Display Name"
-              className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-            />
-          </View>
-
-          <View className="gap-1.5">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Username
-            </Text>
-            <TextInput
-              value={username}
-              onChangeText={(text) => setUsername(text.toLowerCase().replace(/\s+/g, ''))}
-              autoCapitalize="none"
-              autoCorrect={false}
-              maxLength={24}
-              placeholder="your_username"
-              placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-              accessibilityLabel="Username"
-              className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-            />
-            {usernameStatus === 'idle' ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                3 to 24 lowercase letters, numbers, or underscores.
-              </Text>
-            ) : usernameStatus === 'checking' ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                Checking availability...
-              </Text>
-            ) : usernameStatus === 'available' ? (
-              <Text className="text-[13px] font-medium leading-[18px] text-accent-sky">
-                @{normalizeUsername(username)} is available
-              </Text>
-            ) : usernameError ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                {usernameError}
-              </Text>
-            ) : null}
-          </View>
-        </>
-      ) : null}
 
       <View className="gap-1.5">
         <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">Email</Text>
@@ -333,9 +328,11 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
       setPayoutNumber('');
       setPayoutName('');
       setPayoutPublic(false);
+      triggerNotificationHaptic('success');
     },
     onError: (err: Error) => {
       setActionError(err.message);
+      triggerNotificationHaptic('error');
     },
   });
 
@@ -358,6 +355,7 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
     setDraftUsername(profile.username);
     setDraftDisplayName(profile.display_name);
     setActionError(null);
+    triggerSelectionHaptic();
     setEditing(true);
   };
 
@@ -373,6 +371,7 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
     setActionError(null);
     if (!payoutProvider.trim() || payoutNumber.trim().length < 3 || !payoutName.trim()) {
       setActionError('Enter provider, account number (min 3 chars), and account holder name.');
+      triggerNotificationHaptic('error');
       return;
     }
     const existing = profile.payment_info;
@@ -411,85 +410,104 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
 
   return (
     <View className="gap-6">
-      <Card variant="surface" className="gap-4">
-        <View className="flex-row items-center gap-3.5">
-          <InitialAvatar
-            initials={getInitials(profile.display_name)}
-            size={52}
-            selected
-            accessibilityLabel={`${profile.display_name} avatar`}
-          />
-          <View className="flex-1 gap-0.5">
-            <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-              {profile.display_name}
-            </Text>
-            <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-              @{profile.username}
-            </Text>
-            {email ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                {email}
-              </Text>
-            ) : null}
-          </View>
-        </View>
+      <FadeInEntrance delay={0}>
+        <Card variant="surface">
+          <View className="gap-4">
+            <View className="flex-row items-center gap-3.5">
+              <InitialAvatar
+                initials={getInitials(profile.display_name)}
+                size={52}
+                selected
+                accessibilityLabel={`${profile.display_name} avatar`}
+              />
+              <View className="flex-1 gap-0.5">
+                <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
+                  {profile.display_name}
+                </Text>
+                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                  @{profile.username}
+                </Text>
+                {email ? (
+                  <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                    {email}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
 
-        {editing ? (
-          <View className="gap-3">
-            <View className="gap-1.5">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Username
-              </Text>
-              <TextInput
-                value={draftUsername}
-                onChangeText={setDraftUsername}
-                autoCapitalize="none"
-                placeholder="username"
-                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                accessibilityLabel="Username"
-                className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-              />
-            </View>
-            <View className="gap-1.5">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Display Name
-              </Text>
-              <TextInput
-                value={draftDisplayName}
-                onChangeText={setDraftDisplayName}
-                placeholder="Display Name"
-                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                accessibilityLabel="Display Name"
-                className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-              />
-            </View>
-            <View className="flex-row gap-2.5">
-              <View className="flex-1">
+            {!editing ? (
+              <View className="flex-row gap-2.5">
                 <Button
-                  label={updateMutation.isPending ? 'Saving...' : 'Save Profile'}
-                  variant="lime"
-                  fullWidth
-                  disabled={updateMutation.isPending}
-                  onPress={handleSaveProfile}
+                  label="Edit Profile"
+                  variant="white"
+                  size="compact"
+                  haptic={false}
+                  onPress={startEdit}
+                />
+                <Button
+                  label="Sign Out"
+                  variant="forest"
+                  size="compact"
+                  onPress={() => signOut()}
                 />
               </View>
-              <Button
-                label="Cancel"
-                variant="forest"
-                onPress={() => {
-                  setEditing(false);
-                  setActionError(null);
-                }}
-              />
+            ) : null}
+          </View>
+
+          <AnimatedAccordion expanded={editing}>
+            <View className="gap-3 pt-4">
+              <View className="gap-1.5">
+                <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                  Username
+                </Text>
+                <TextInput
+                  value={draftUsername}
+                  onChangeText={setDraftUsername}
+                  autoCapitalize="none"
+                  placeholder="username"
+                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                  accessibilityLabel="Username"
+                  className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                />
+              </View>
+              <View className="gap-1.5">
+                <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                  Display Name
+                </Text>
+                <TextInput
+                  value={draftDisplayName}
+                  onChangeText={setDraftDisplayName}
+                  placeholder="Display Name"
+                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                  accessibilityLabel="Display Name"
+                  className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                />
+              </View>
+              <View className="flex-row gap-2.5">
+                <View className="flex-1">
+                  <Button
+                    label={updateMutation.isPending ? 'Saving...' : 'Save Profile'}
+                    variant="lime"
+                    fullWidth
+                    disabled={updateMutation.isPending}
+                    onPress={handleSaveProfile}
+                  />
+                </View>
+                <Button
+                  label="Cancel"
+                  variant="forest"
+                  haptic={false}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setEditing(false);
+                    setActionError(null);
+                  }}
+                />
+              </View>
             </View>
-          </View>
-        ) : (
-          <View className="flex-row gap-2.5">
-            <Button label="Edit Profile" variant="white" size="compact" onPress={startEdit} />
-            <Button label="Sign Out" variant="forest" size="compact" onPress={() => signOut()} />
-          </View>
-        )}
-      </Card>
+          </AnimatedAccordion>
+        </Card>
+      </FadeInEntrance>
 
       {actionError ? (
         <Text className="text-[13px] font-normal leading-[18px] text-status-error">
@@ -497,143 +515,154 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
         </Text>
       ) : null}
 
-      <View className="gap-2.5">
-        <View className="flex-row items-center justify-between">
-          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-            Saved Payout Info
-          </Text>
-          {profile.payment_info.length < 5 ? (
-            <Button
-              label={showAddPayout ? 'Close' : 'Add Bank'}
-              variant="sky"
-              size="compact"
-              onPress={() => {
-                setShowAddPayout((prev) => !prev);
-                setActionError(null);
-              }}
-            />
-          ) : null}
-        </View>
-
-        {showAddPayout ? (
-          <Card variant="secondary" className="gap-3">
-            <View className="gap-1.5">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Provider (Bank or E-Wallet)
-              </Text>
-              <TextInput
-                value={payoutProvider}
-                onChangeText={setPayoutProvider}
-                placeholder="BCA, Jago, GoPay"
-                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                accessibilityLabel="Payout Provider"
-                className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-              />
-            </View>
-            <View className="gap-1.5">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Account Number
-              </Text>
-              <TextInput
-                value={payoutNumber}
-                onChangeText={setPayoutNumber}
-                placeholder="Enter account number"
-                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                keyboardType="number-pad"
-                accessibilityLabel="Account Number"
-                className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-              />
-            </View>
-            <View className="gap-1.5">
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Account Holder Name
-              </Text>
-              <TextInput
-                value={payoutName}
-                onChangeText={setPayoutName}
-                placeholder="Account Holder Name"
-                placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                accessibilityLabel="Account Holder Name"
-                className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-              />
-            </View>
-            <Pressable
-              onPress={() => setPayoutPublic((prev) => !prev)}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: payoutPublic }}
-              className="min-h-[44px] flex-row items-center justify-between rounded-input border border-border-subtle bg-canvas px-3.5"
-            >
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                Allow on shared bill links
-              </Text>
-              <StatusPill
-                label={payoutPublic ? 'Public' : 'Private'}
-                tone={payoutPublic ? 'sky' : 'darkSky'}
-              />
-            </Pressable>
-            <Button
-              label={updateMutation.isPending ? 'Saving...' : 'Save Payout Method'}
-              variant="white"
-              fullWidth
-              disabled={updateMutation.isPending}
-              onPress={handleAddBankPayout}
-            />
-          </Card>
-        ) : null}
-
-        {profile.payment_info.length === 0 ? (
-          <Card variant="surface">
-            <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-              No bank account or e-wallet saved yet. Payout methods stay private by default.
+      <FadeInEntrance delay={80}>
+        <View>
+          <View className="flex-row items-center justify-between">
+            <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
+              Saved Payout Info
             </Text>
-          </Card>
-        ) : (
-          profile.payment_info.map((method) => (
-            <Card key={method.id} variant="surface" className="gap-2.5">
-              <View className="flex-row items-center justify-between gap-2">
-                <Text className="text-[15px] font-medium leading-[22px] text-ink-primary">
-                  {method.provider ?? 'QRIS'}
-                </Text>
-                <View className="flex-row gap-1.5">
-                  {method.is_default ? <StatusPill label="Default" tone="sky" /> : null}
-                  <StatusPill
-                    label={method.is_public ? 'Public' : 'Private'}
-                    tone="darkSky"
+            {profile.payment_info.length < 5 ? (
+              <Button
+                label={showAddPayout ? 'Close' : 'Add Bank'}
+                variant="sky"
+                size="compact"
+                haptic={false}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setShowAddPayout((prev) => !prev);
+                  setActionError(null);
+                }}
+              />
+            ) : null}
+          </View>
+
+          <AnimatedAccordion expanded={showAddPayout}>
+            <View className="pt-2.5">
+              <Card variant="secondary" className="gap-3">
+                <View className="gap-1.5">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Provider (Bank or E-Wallet)
+                  </Text>
+                  <TextInput
+                    value={payoutProvider}
+                    onChangeText={setPayoutProvider}
+                    placeholder="BCA, Jago, GoPay"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    accessibilityLabel="Payout Provider"
+                    className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                   />
                 </View>
-              </View>
-              {method.account_number ? (
-                <Text className="tabular-nums text-[15px] font-medium leading-[22px] text-ink-primary">
-                  {method.account_number}
-                </Text>
-              ) : null}
-              {method.account_name ? (
-                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                  {method.account_name}
-                </Text>
-              ) : null}
-              <View className="flex-row gap-2">
-                {!method.is_default ? (
-                  <Button
-                    label="Set Default"
-                    variant="white"
-                    size="compact"
-                    disabled={updateMutation.isPending}
-                    onPress={() => handleSetDefault(method.id)}
+                <View className="gap-1.5">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Account Number
+                  </Text>
+                  <TextInput
+                    value={payoutNumber}
+                    onChangeText={setPayoutNumber}
+                    placeholder="Enter account number"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    keyboardType="number-pad"
+                    accessibilityLabel="Account Number"
+                    className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                   />
-                ) : null}
+                </View>
+                <View className="gap-1.5">
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Account Holder Name
+                  </Text>
+                  <TextInput
+                    value={payoutName}
+                    onChangeText={setPayoutName}
+                    placeholder="Account Holder Name"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    accessibilityLabel="Account Holder Name"
+                    className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                </View>
+                <Pressable
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setPayoutPublic((prev) => !prev);
+                  }}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: payoutPublic }}
+                  className="min-h-[44px] flex-row items-center justify-between rounded-input border border-border-subtle bg-canvas px-3.5"
+                >
+                  <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                    Allow on shared bill links
+                  </Text>
+                  <StatusPill
+                    label={payoutPublic ? 'Public' : 'Private'}
+                    tone={payoutPublic ? 'sky' : 'darkSky'}
+                  />
+                </Pressable>
                 <Button
-                  label="Remove"
-                  variant="forest"
-                  size="compact"
+                  label={updateMutation.isPending ? 'Saving...' : 'Save Payout Method'}
+                  variant="white"
+                  fullWidth
                   disabled={updateMutation.isPending}
-                  onPress={() => handleRemovePayout(method.id)}
+                  onPress={handleAddBankPayout}
                 />
-              </View>
-            </Card>
-          ))
-        )}
-      </View>
+              </Card>
+            </View>
+          </AnimatedAccordion>
+
+          <View className="gap-2.5 pt-2.5">
+            {profile.payment_info.length === 0 ? (
+              <Card variant="surface">
+                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                  No bank account or e-wallet saved yet. Payout methods stay private by default.
+                </Text>
+              </Card>
+            ) : (
+              profile.payment_info.map((method) => (
+                <Card key={method.id} variant="surface" className="gap-2.5">
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text className="text-[15px] font-medium leading-[22px] text-ink-primary">
+                      {method.provider ?? 'QRIS'}
+                    </Text>
+                    <View className="flex-row gap-1.5">
+                      {method.is_default ? <StatusPill label="Default" tone="sky" /> : null}
+                      <StatusPill
+                        label={method.is_public ? 'Public' : 'Private'}
+                        tone="darkSky"
+                      />
+                    </View>
+                  </View>
+                  {method.account_number ? (
+                    <Text className="tabular-nums text-[15px] font-medium leading-[22px] text-ink-primary">
+                      {method.account_number}
+                    </Text>
+                  ) : null}
+                  {method.account_name ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                      {method.account_name}
+                    </Text>
+                  ) : null}
+                  <View className="flex-row gap-2">
+                    {!method.is_default ? (
+                      <Button
+                        label="Set Default"
+                        variant="white"
+                        size="compact"
+                        disabled={updateMutation.isPending}
+                        onPress={() => handleSetDefault(method.id)}
+                      />
+                    ) : null}
+                    <Button
+                      label="Remove"
+                      variant="forest"
+                      size="compact"
+                      disabled={updateMutation.isPending}
+                      onPress={() => handleRemovePayout(method.id)}
+                    />
+                  </View>
+                </Card>
+              ))
+            )}
+          </View>
+        </View>
+      </FadeInEntrance>
     </View>
   );
 }
@@ -663,19 +692,23 @@ export default function ProfileScreen() {
           <SignedInProfile userId={user.id} email={user.email} />
         ) : (
           <>
-            <Card variant="secondary" className="flex-row items-start gap-3.5">
-              <InitialAvatar initials="GU" size={52} accessibilityLabel="Guest User avatar" />
-              <View className="flex-1 gap-1">
-                <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-                  Guest Session
-                </Text>
-                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                  Quick split bills work without an account. Sign in to sync goals, friends, and
-                  payout details.
-                </Text>
-              </View>
-            </Card>
-            <AuthFormCard />
+            <FadeInEntrance delay={0}>
+              <Card variant="secondary" className="flex-row items-start gap-3.5">
+                <InitialAvatar initials="GU" size={52} accessibilityLabel="Guest User avatar" />
+                <View className="flex-1 gap-1">
+                  <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
+                    Guest Session
+                  </Text>
+                  <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                    Quick split bills work without an account. Sign in to sync goals, friends, and
+                    payout details.
+                  </Text>
+                </View>
+              </Card>
+            </FadeInEntrance>
+            <FadeInEntrance delay={80}>
+              <AuthFormCard />
+            </FadeInEntrance>
           </>
         )}
 

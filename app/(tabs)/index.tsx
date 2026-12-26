@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { EmptyStateCard } from '@/components/ui/StateBlocks';
 
@@ -21,15 +22,17 @@ export default function HomeScreen() {
           </Text>
         </View>
 
-        <EmptyStateCard
-          title="No split bills yet"
-          description="No split bills yet. Tap Scan below to split your first receipt."
-          primaryActionLabel="Scan Receipt"
-          primaryVariant="lime"
-          onPrimaryAction={() => router.push('/scan/receipt')}
-        />
+        <FadeInEntrance delay={0}>
+          <EmptyStateCard
+            title="No split bills yet"
+            description="No split bills yet. Tap Scan below to split your first receipt."
+            primaryActionLabel="Scan Receipt"
+            primaryVariant="lime"
+            onPrimaryAction={() => router.push('/scan/receipt')}
+          />
+        </FadeInEntrance>
 
-        <View className="gap-3">
+        <FadeInEntrance delay={80} className="gap-3">
           <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
             Active Shared Goals
           </Text>
@@ -45,7 +48,7 @@ export default function HomeScreen() {
               fullWidth
             />
           </Card>
-        </View>
+        </FadeInEntrance>
       </View>
     </ScreenContainer>
   );
