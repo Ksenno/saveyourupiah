@@ -15,6 +15,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { QrCode, Receipt, ScanLine, Upload } from 'lucide-react-native';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
+import { triggerImpactHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 export type ScanDestination = '/scan/receipt' | '/scan/friend-qr' | '/scan/transfer-proof';
 
@@ -203,7 +204,10 @@ function RadialFanItem({
       ]}
     >
       <Pressable
-        onPress={() => onSelect(option.route)}
+        onPress={() => {
+          triggerSelectionHaptic();
+          onSelect(option.route);
+        }}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
         disabled={!visible}
@@ -542,7 +546,10 @@ export function ScanHubModal({
 
             <Animated.View style={scanButtonLiquidStyle}>
               <Pressable
-                onPress={onToggle}
+                onPress={() => {
+                  triggerImpactHaptic('light');
+                  onToggle();
+                }}
                 onPressIn={() => {
                   scanPressScale.set(
                     reducedMotion

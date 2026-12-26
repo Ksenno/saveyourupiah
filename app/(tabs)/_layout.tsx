@@ -15,6 +15,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScanHubModal, type ScanDestination } from '@/components/navigation/ScanHubModal';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
+import { triggerSelectionHaptic } from '@/utils/haptics';
 
 interface TabItemConfig {
   routeName: 'index' | 'goals' | 'friends' | 'profile';
@@ -221,6 +222,7 @@ function DarkForestTabBar({
         canPreventDefault: true,
       });
       if (!isFocused && !event.defaultPrevented) {
+        triggerSelectionHaptic();
         navigateToTab(route.key);
       }
     };

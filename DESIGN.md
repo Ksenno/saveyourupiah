@@ -5,7 +5,7 @@
 **Language:** Full English UI Copy  
 **Visual Reference:** Versi A: Dark Forest Editorial (inspired by Lando Norris LN4 & Yellow Ball flat color-blocking)  
 **Antislop Design Read:**  
-> Reading this as: Social finance & shared-goal mobile app for young friend circles, in a bold flat Dark Forest editorial color-block style with Lemon Lime focal accents and Sky Blue status tags, dial **ENERGY 3 / RHYTHM 2 / MOTION 1** (MVP flat, crisp, static-first transitions; Phase 2 upgrades to MOTION 2).
+> Reading this as: Social finance & shared-goal mobile app for young friend circles, in a bold flat Dark Forest editorial color-block style with Lemon Lime focal accents and Sky Blue status tags, dial **ENERGY 3 / RHYTHM 2 / MOTION 3 (targeted)** (expressive spring physics, odometer totals, and tactile haptics reserved for key moments while keeping lists and forms calm).
 
 ---
 
@@ -161,7 +161,7 @@ Every data-driven screen in the MVP must implement all three states with clear c
 
 ## 8. Antislop Compliance Summary
 
-- **Dials:** `ENERGY 3` (bold flat `#E8FF40` focal contrast) / `RHYTHM 2` (calm matte `#203627` & `#18281D` lists broken by one focal hero block) / `MOTION 1` (MVP crisp transitions, no endless pulsing loops).
+- **Dials:** `ENERGY 3` (bold flat `#E8FF40` focal contrast) / `RHYTHM 2` (calm matte `#203627` & `#18281D` lists broken by one focal hero block) / `MOTION 3 (targeted)` (expressive Reanimated spring physics, odometer totals, sliding segmented controls, and one-shot celebration/stamp feedback on key moments while keeping lists and forms calm; every animation honors `useReducedMotion()` with zero endless pulsing loops).
 - **No Gradients / No Glows (R-01, R-13):** Pure flat color-blocking derived from the approved Lando Norris (LN4) / Yellow Ball palette.
 - **Contrast Verified (R-25):** All ratios in Section 2 & Rule 1 are mathematically calculated against WCAG 2.1 luminance formula.
 - **No Em Dashes (R-02):** All UI copy uses commas, periods, colons, or middle dots (`•`).
