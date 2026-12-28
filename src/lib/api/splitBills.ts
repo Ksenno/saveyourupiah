@@ -314,3 +314,16 @@ export async function listMySplitBills(limit = 20): Promise<SplitBillSummary[]> 
   }
   return (Array.isArray(data) ? data : []) as unknown as SplitBillSummary[];
 }
+
+export async function deleteSplitBill(
+  billId: string,
+): Promise<{ bill_id: string; deleted: boolean }> {
+  const { data, error } = await supabase.rpc(
+    'delete_split_bill' as never,
+    { p_bill_id: billId } as never,
+  );
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data as unknown as { bill_id: string; deleted: boolean };
+}

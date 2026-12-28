@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { Home, Target, User, Users } from 'lucide-react-native';
@@ -146,7 +146,7 @@ interface DarkForestTabBarProps extends BottomTabBarProps {
   scanOpen: boolean;
 }
 
-function DarkForestTabBar({
+const DarkForestTabBar = React.memo(function DarkForestTabBar({
   state,
   emitter,
   navigateToTab,
@@ -329,7 +329,7 @@ function DarkForestTabBar({
       </View>
     </View>
   );
-}
+});
 
 export default function TabsLayout() {
   const router = useRouter();
@@ -338,10 +338,28 @@ export default function TabsLayout() {
 
   const bottomOffset = Math.max(insets.bottom, 8);
 
-  const handleSelectScan = (route: ScanDestination) => {
+  const handleToggleScan = useCallback(() => {
+    setScanOpen((prev) => !prev);
+  }, []);
+
+  const handleCloseScan = useCallback(() => {
     setScanOpen(false);
-    router.push(route);
-  };
+  }, []);
+
+  const handleSelectScan = useCallback(
+    (route: ScanDestination) => {
+      setScanOpen(false);
+      router.push(route);
+    },
+    [router],
+  );
+
+  const renderTabBar = useCallback(
+    (props: BottomTabBarProps) => (
+      <DarkForestTabBar {...props} bottomOffset={bottomOffset} scanOpen={scanOpen} />
+    ),
+    [bottomOffset, scanOpen],
+  );
 
   return (
     <View className="flex-1">
@@ -350,13 +368,7 @@ export default function TabsLayout() {
           headerShown: false,
           sceneStyle: { backgroundColor: DARK_FOREST_COLORS.bg.canvas },
         }}
-        tabBar={(props) => (
-          <DarkForestTabBar
-            {...props}
-            bottomOffset={bottomOffset}
-            scanOpen={scanOpen}
-          />
-        )}
+        tabBar={renderTabBar}
       >
         <Tabs.Screen name="index" options={{ title: 'Home' }} />
         <Tabs.Screen name="goals" options={{ title: 'Goals' }} />
@@ -365,8 +377,8 @@ export default function TabsLayout() {
       </Tabs>
       <ScanHubModal
         visible={scanOpen}
-        onToggle={() => setScanOpen((prev) => !prev)}
-        onClose={() => setScanOpen(false)}
+        onToggle={handleToggleScan}
+        onClose={handleCloseScan}
         onSelect={handleSelectScan}
         bottomOffset={bottomOffset}
       />

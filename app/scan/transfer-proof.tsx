@@ -21,7 +21,7 @@ import {
   sharedGoalKeys,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
-import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
+import { formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 export default function ScanTransferProofScreen() {
@@ -51,7 +51,6 @@ export default function ScanTransferProofScreen() {
   );
 
   const activeGoalId = paramGoalId || selectedGoalId;
-  const amountPreview = /^\d+$/.test(amountInput.trim()) ? Number(amountInput.trim()) : null;
 
   const uploadMutation = useMutation({
     mutationFn: async ({
@@ -396,11 +395,6 @@ export default function ScanTransferProofScreen() {
                     accessibilityLabel="Transfer amount in Rupiah"
                     className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                   />
-                  {amountPreview !== null && amountPreview > 0 ? (
-                    <Text className="tabular-nums text-[12px] font-normal leading-[16px] text-ink-secondary">
-                      Preview: {formatRupiah(amountPreview)}
-                    </Text>
-                  ) : null}
                 </View>
 
                 <View className="gap-2">

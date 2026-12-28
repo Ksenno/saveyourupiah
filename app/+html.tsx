@@ -11,11 +11,11 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <title>saveyourupiah</title>
-        <meta name="theme-color" content="#111A14" />
+        <meta name="theme-color" content="#161616" />
         <ScrollViewStyleReset />
         {headNodes}
       </head>
-      <body {...bodyAttributes} style={{ backgroundColor: '#111A14', color: '#EFEFEF' }}>
+      <body {...bodyAttributes} style={{ backgroundColor: '#161616', color: '#EFEFEF' }}>
         {children}
         {bodyNodes}
       </body>

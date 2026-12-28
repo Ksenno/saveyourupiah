@@ -5,7 +5,7 @@ import { z } from 'zod';
  * Flat color-blocking only: zero gradients, zero blur/glass, zero neon glow.
  */
 export const BILL_CARD_TOKENS = {
-  canvas: '#111A14',
+  canvas: '#161616',
   surface: '#203627',
   surfaceSecondary: '#18281D',
   border: '#2D4836',

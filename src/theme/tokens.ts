@@ -1,9 +1,9 @@
 export const DARK_FOREST_COLORS = {
   bg: {
-    canvas: '#111A14',
+    canvas: '#161616',
     surface: '#203627',
     surfaceSecondary: '#18281D',
-    tabBar: '#0D140F',
+    tabBar: '#111111',
   },
   border: {
     subtle: '#2D4836',

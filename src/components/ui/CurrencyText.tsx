@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -9,10 +9,13 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { DARK_FOREST_COLORS, FONT_FAMILIES } from '@/theme/tokens';
 
@@ -25,6 +28,7 @@ export interface CurrencyTextProps extends Omit<TextProps, 'children'> {
   tone?: CurrencyTextTone;
   negative?: boolean;
   animated?: boolean;
+  fullSpinOnMount?: boolean;
 }
 
 export interface CurrencyDigitSlot {
@@ -95,26 +99,36 @@ const TONE_COLORS: Record<CurrencyTextTone, { symbol: string; number: string }> 
 };
 
 const ODOMETER_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const ODOMETER_DIGITS_DOUBLE = [...ODOMETER_DIGITS, ...ODOMETER_DIGITS] as const;
 
+// Near-critically damped mechanical watch glide (zero jitter).
 const ODOMETER_SPRING = {
-  damping: 22,
-  stiffness: 190,
-  mass: 0.85,
+  damping: 24,
+  stiffness: 140,
+  mass: 1,
 } as const;
+
+const FULL_SPIN_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const FULL_SPIN_DURATION_MS = 1150;
+const HERO_WHEEL_SETTLE_MS = 1550;
+const COUNT_UP_DURATION_MS = 520;
+
+function toBigIntAmount(value: bigint | number | string): bigint {
+  if (typeof value === 'bigint') {
+    return value;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? BigInt(Math.round(value)) : 0n;
+  }
+  const cleaned = value.trim();
+  return /^-?\d+$/.test(cleaned) ? BigInt(cleaned) : 0n;
+}
 
 export function formatCurrencyIntegerDigits(value: bigint | number | string): {
   digits: string;
   isNeg: boolean;
 } {
-  let raw: bigint;
-  if (typeof value === 'bigint') {
-    raw = value;
-  } else if (typeof value === 'number') {
-    raw = Number.isFinite(value) ? BigInt(Math.round(value)) : 0n;
-  } else {
-    const cleaned = value.trim();
-    raw = /^-?\d+$/.test(cleaned) ? BigInt(cleaned) : 0n;
-  }
+  const raw = toBigIntAmount(value);
   const isNeg = raw < 0n;
   const absStr = (isNeg ? -raw : raw).toString();
   const formatted = absStr.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -177,6 +191,8 @@ interface DigitWheelColumnProps {
   fontFamily: string;
   letterSpacing: number;
   color: string;
+  mountDelayMs: number;
+  fullSpinOnMount: boolean;
 }
 
 function DigitWheelColumn({
@@ -186,12 +202,35 @@ function DigitWheelColumn({
   fontFamily,
   letterSpacing,
   color,
+  mountDelayMs,
+  fullSpinOnMount,
 }: DigitWheelColumnProps) {
   const translateY = useSharedValue(0);
+  const hasAnimatedMountRef = useRef(false);
+  const glyphs = fullSpinOnMount ? ODOMETER_DIGITS_DOUBLE : ODOMETER_DIGITS;
 
   useEffect(() => {
-    translateY.set(withSpring(-digit * lineHeight, ODOMETER_SPRING));
-  }, [digit, lineHeight, translateY]);
+    const targetIndex = fullSpinOnMount ? 10 + digit : digit;
+    const targetY = -targetIndex * lineHeight;
+
+    if (!hasAnimatedMountRef.current) {
+      hasAnimatedMountRef.current = true;
+      if (fullSpinOnMount) {
+        const spinAnim = withTiming(targetY, {
+          duration: FULL_SPIN_DURATION_MS,
+          easing: FULL_SPIN_EASING,
+        });
+        translateY.set(mountDelayMs > 0 ? withDelay(mountDelayMs, spinAnim) : spinAnim);
+        return;
+      }
+      if (mountDelayMs > 0) {
+        translateY.set(withDelay(mountDelayMs, withSpring(targetY, ODOMETER_SPRING)));
+        return;
+      }
+    }
+
+    translateY.set(withSpring(targetY, ODOMETER_SPRING));
+  }, [digit, lineHeight, mountDelayMs, fullSpinOnMount, translateY]);
 
   const wheelStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
@@ -200,9 +239,9 @@ function DigitWheelColumn({
   return (
     <View style={{ height: lineHeight, overflow: 'hidden' }}>
       <Animated.View style={wheelStyle}>
-        {ODOMETER_DIGITS.map((glyph) => (
+        {glyphs.map((glyph, glyphIdx) => (
           <Text
-            key={glyph}
+            key={`${glyphIdx}-${glyph}`}
             allowFontScaling={false}
             style={{
               height: lineHeight,
@@ -224,12 +263,82 @@ function DigitWheelColumn({
   );
 }
 
-export function CurrencyText({
+/**
+ * Single-Text count-up hook for non-hero rows (title, row, meta).
+ * Renders 1 native Text node instead of 20 Text nodes per digit.
+ */
+function useCountUpAmount(
+  target: bigint,
+  enabled: boolean,
+  startFromZeroOnMount: boolean,
+): bigint {
+  const [displayed, setDisplayed] = useState<bigint>(() =>
+    enabled && startFromZeroOnMount && target !== 0n ? 0n : target,
+  );
+  const currentRef = useRef<bigint>(displayed);
+
+  useEffect(() => {
+    currentRef.current = displayed;
+  }, [displayed]);
+
+  useEffect(() => {
+    if (!enabled) {
+      if (currentRef.current !== target) {
+        currentRef.current = target;
+        setDisplayed(target);
+      }
+      return;
+    }
+
+    const from = currentRef.current;
+    if (from === target) {
+      return;
+    }
+
+    const delta = target - from;
+    const startTime = Date.now();
+    let frameId: number | null = null;
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) {
+        return;
+      }
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(1, elapsed / COUNT_UP_DURATION_MS);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const scaledEased = BigInt(Math.round(eased * 1000));
+      const next = progress >= 1 ? target : from + (delta * scaledEased) / 1000n;
+
+      if (next !== currentRef.current) {
+        currentRef.current = next;
+        setDisplayed(next);
+      }
+
+      if (progress < 1) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    frameId = requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+      }
+    };
+  }, [target, enabled]);
+
+  return enabled ? displayed : target;
+}
+
+export const CurrencyText = React.memo(function CurrencyText({
   amount,
   size = 'row',
   tone = 'light',
   negative = false,
   animated = false,
+  fullSpinOnMount = false,
   style,
   accessibilityLabel,
   testID,
@@ -238,12 +347,44 @@ export function CurrencyText({
   const reducedMotion = useReducedMotion();
   const spec = SIZE_STYLES[size];
   const palette = TONE_COLORS[tone];
-  const { digits, isNeg } = formatCurrencyIntegerDigits(amount);
+  const targetBigInt = toBigIntAmount(amount);
+
+  const useHeroWheel = animated && !reducedMotion && size === 'hero';
+  const useLightCountUp = animated && !reducedMotion && size !== 'hero';
+
+  // Hero wheel spins on mount or value change, then collapses to 1 static Text node.
+  const [heroWheelActive, setHeroWheelActive] = useState(useHeroWheel);
+  const [lastHeroKey, setLastHeroKey] = useState(() => `${targetBigInt.toString()}:${useHeroWheel}`);
+  const currentHeroKey = `${targetBigInt.toString()}:${useHeroWheel}`;
+  if (currentHeroKey !== lastHeroKey) {
+    setLastHeroKey(currentHeroKey);
+    if (useHeroWheel && !heroWheelActive) {
+      setHeroWheelActive(true);
+    } else if (!useHeroWheel && heroWheelActive) {
+      setHeroWheelActive(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!useHeroWheel || !heroWheelActive) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setHeroWheelActive(false);
+    }, fullSpinOnMount ? HERO_WHEEL_SETTLE_MS : 900);
+    return () => clearTimeout(timer);
+  }, [useHeroWheel, heroWheelActive, fullSpinOnMount, targetBigInt]);
+
+  const countUpValue = useCountUpAmount(targetBigInt, useLightCountUp, fullSpinOnMount);
+  const effectiveAmount = useLightCountUp ? countUpValue : targetBigInt;
+
+  const { digits, isNeg } = formatCurrencyIntegerDigits(effectiveAmount);
   const showMinus = negative || isNeg;
   const prefix = showMinus ? '-Rp ' : 'Rp ';
-  const fullFormattedText = `${prefix}${digits}`;
+  const finalFormatted = formatCurrencyIntegerDigits(targetBigInt);
+  const fullFormattedText = `${negative || finalFormatted.isNeg ? '-Rp ' : 'Rp '}${finalFormatted.digits}`;
 
-  if (animated && !reducedMotion) {
+  if (useHeroWheel && heroWheelActive) {
     const slots = buildOdometerSlots(digits);
     const { containerStyle, colorOverride } = extractAnimatedContainerStyle(style);
     const numberColor = colorOverride ?? palette.number;
@@ -287,7 +428,7 @@ export function CurrencyText({
           >
             {prefix}
           </Text>
-          {slots.map((slot) =>
+          {slots.map((slot, index) =>
             slot.digit !== null ? (
               <DigitWheelColumn
                 key={slot.key}
@@ -297,6 +438,10 @@ export function CurrencyText({
                 fontFamily={spec.family}
                 letterSpacing={spec.tracking}
                 color={numberColor}
+                mountDelayMs={
+                  fullSpinOnMount ? Math.min(index * 38, 320) : Math.min(index * 28, 160)
+                }
+                fullSpinOnMount={fullSpinOnMount}
               />
             ) : (
               <Text
@@ -324,7 +469,7 @@ export function CurrencyText({
 
   return (
     <Text
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel ?? fullFormattedText}
       testID={testID}
       style={[
         {
@@ -352,4 +497,4 @@ export function CurrencyText({
       {digits}
     </Text>
   );
-}
+});

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import Constants from 'expo-constants';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { Menu } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
@@ -20,8 +21,10 @@ import {
   validateUsernameFormat,
   type PayoutMethod,
 } from '@/lib/api/profile';
-import { DARK_FOREST_COLORS } from '@/theme/tokens';
+import { usePreferencesStore } from '@/store/usePreferencesStore';
+import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
 import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
+import { getSettingsStrings } from '@/utils/preferences';
 
 const AUTH_MODE_OPTIONS = [
   { value: 'signin', label: 'Sign In' },
@@ -299,8 +302,9 @@ function AuthFormCard() {
 }
 
 function SignedInProfile({ userId, email }: { userId: string; email: string | undefined }) {
-  const { signOut } = useAuth();
   const queryClient = useQueryClient();
+  const language = usePreferencesStore((s) => s.language);
+  const strings = getSettingsStrings(language);
 
   const [editing, setEditing] = useState(false);
   const [draftUsername, setDraftUsername] = useState('');
@@ -438,17 +442,11 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
             {!editing ? (
               <View className="flex-row gap-2.5">
                 <Button
-                  label="Edit Profile"
+                  label={strings.editProfile}
                   variant="white"
                   size="compact"
                   haptic={false}
                   onPress={startEdit}
-                />
-                <Button
-                  label="Sign Out"
-                  variant="forest"
-                  size="compact"
-                  onPress={() => signOut()}
                 />
               </View>
             ) : null}
@@ -519,7 +517,7 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
         <View>
           <View className="flex-row items-center justify-between">
             <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-              Saved Payout Info
+              {strings.savedPayoutInfo}
             </Text>
             {profile.payment_info.length < 5 ? (
               <Button
@@ -668,16 +666,35 @@ function SignedInProfile({ userId, email }: { userId: string; email: string | un
 }
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { user, isLoading, isConfigured } = useAuth();
-  const version = Constants.expoConfig?.version ?? '0.1.0';
-  const bundleId = Constants.expoConfig?.ios?.bundleIdentifier ?? 'com.saveyourupiah.app';
+  const language = usePreferencesStore((s) => s.language);
+  const strings = getSettingsStrings(language);
 
   return (
     <ScreenContainer>
       <View className="gap-6">
-        <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
-          Profile
-        </Text>
+        <View className="flex-row items-center justify-between gap-3">
+          <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
+            {strings.profileTitle}
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              router.push('/settings');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={strings.openSettingsLabel}
+            hitSlop={6}
+            className="min-h-[44px] min-w-[44px] items-center justify-center rounded-input border border-border-subtle bg-surface active:bg-surface-secondary"
+          >
+            <Menu
+              size={22}
+              color={DARK_FOREST_COLORS.text.primary}
+              strokeWidth={ICON_STROKE_WIDTH}
+            />
+          </Pressable>
+        </View>
 
         {!isConfigured ? (
           <Card variant="surface" className="gap-2.5">
@@ -711,40 +728,6 @@ export default function ProfileScreen() {
             </FadeInEntrance>
           </>
         )}
-
-        <View className="gap-2.5">
-          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-            App Info
-          </Text>
-          <Card variant="secondary" className="gap-2.5">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                App Name
-              </Text>
-              <Text className="text-[15px] font-medium leading-[22px] text-ink-primary">
-                saveyourupiah
-              </Text>
-            </View>
-            <View className="h-[1px] bg-border-subtle" />
-            <View className="flex-row items-center justify-between">
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                Version
-              </Text>
-              <Text className="tabular-nums text-[15px] font-medium leading-[22px] text-ink-primary">
-                v{version}
-              </Text>
-            </View>
-            <View className="h-[1px] bg-border-subtle" />
-            <View className="flex-row items-center justify-between">
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                Bundle ID
-              </Text>
-              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                {bundleId}
-              </Text>
-            </View>
-          </Card>
-        </View>
       </View>
     </ScreenContainer>
   );

@@ -14,7 +14,6 @@ import {
   type SegmentedOption,
 } from '@/components/ui/SlidingSegmentedControl';
 import { EmptyStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
-import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
 import {
   createSharedGoal,
@@ -23,7 +22,7 @@ import {
   type CreateSharedGoalInput,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
-import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
+import { formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic } from '@/utils/haptics';
 
 const SAVING_MODE_OPTIONS: readonly SegmentedOption<'treasurer' | 'self_managed'>[] = [
@@ -142,13 +141,6 @@ export default function CreateGoalScreen() {
   });
 
   const watchedMode = useWatch({ control, name: 'mode' }) ?? 'treasurer';
-  const watchedAmount = useWatch({ control, name: 'targetAmount' }) ?? '';
-  const watchedPersonalTarget = useWatch({ control, name: 'personalTarget' }) ?? '';
-
-  const targetPreview = /^\d+$/.test(watchedAmount.trim()) ? Number(watchedAmount.trim()) : null;
-  const personalPreview = /^\d+$/.test(watchedPersonalTarget.trim())
-    ? Number(watchedPersonalTarget.trim())
-    : null;
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateSharedGoalInput) => createSharedGoal(payload),
@@ -228,14 +220,9 @@ export default function CreateGoalScreen() {
   return (
     <ScreenContainer edges={[]} bottomPadding={48}>
       <View className="gap-6">
-        <View className="gap-1">
-          <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
-            New Shared Goal
-          </Text>
-          <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-            Start a Treasurer pot or a Self-Managed group saving goal
-          </Text>
-        </View>
+        <Text className="font-display-bold text-[28px] leading-[34px] tracking-[-0.56px] text-ink-primary">
+          New Shared Goal
+        </Text>
 
         <View>
           <Card variant="surface" className="gap-5">
@@ -243,153 +230,133 @@ export default function CreateGoalScreen() {
               <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
                 Goal Title
               </Text>
-            <Controller
-              control={control}
-              name="title"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  placeholder="Bali Trip 2026"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  accessibilityLabel="Goal Title"
-                  className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-              )}
-            />
-            {errors.title ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                {errors.title.message}
-              </Text>
-            ) : null}
-          </View>
+              <Controller
+                control={control}
+                name="title"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <TextInput
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    accessibilityLabel="Goal Title"
+                    className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                )}
+              />
+              {errors.title ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                  {errors.title.message}
+                </Text>
+              ) : null}
+            </View>
 
-          <View className="gap-2">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Target Amount (Rp)
-            </Text>
-            <Controller
-              control={control}
-              name="targetAmount"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={formatRupiahInput(value)}
-                  onChangeText={(text) => onChange(parseRupiahInput(text))}
-                  onBlur={onBlur}
-                  placeholder="6.000.000"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  keyboardType="number-pad"
-                  accessibilityLabel="Target Amount in Rupiah"
-                  className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-              )}
-            />
-            {targetPreview !== null && targetPreview > 0 ? (
-              <Text className="tabular-nums text-[13px] font-normal leading-[18px] text-ink-secondary">
-                Preview: {formatRupiah(targetPreview)}
+            <View className="gap-2">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Target Amount (Rp)
               </Text>
-            ) : null}
-            {errors.targetAmount ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                {errors.targetAmount.message}
-              </Text>
-            ) : null}
-          </View>
+              <Controller
+                control={control}
+                name="targetAmount"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <TextInput
+                    value={formatRupiahInput(value)}
+                    onChangeText={(text) => onChange(parseRupiahInput(text))}
+                    onBlur={onBlur}
+                    placeholder="0"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    keyboardType="number-pad"
+                    accessibilityLabel="Target Amount in Rupiah"
+                    className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                )}
+              />
+              {errors.targetAmount ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                  {errors.targetAmount.message}
+                </Text>
+              ) : null}
+            </View>
 
-          <View className="gap-2">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Saving Mode
-            </Text>
-            <Controller
-              control={control}
-              name="mode"
-              render={({ field: { onChange, value } }) => (
-                <SlidingSegmentedControl
-                  options={SAVING_MODE_OPTIONS}
-                  value={value}
-                  onChange={onChange}
-                  accent="lime"
-                  accessibilityLabel="Saving mode"
-                />
-              )}
-            />
-            <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-              {watchedMode === 'treasurer'
-                ? 'You become the sole treasurer. Members upload transfer proofs for you to confirm.'
-                : 'Each member saves in their own account and logs deposits with weekly streaks.'}
-            </Text>
-          </View>
+            <View className="gap-2">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Saving Mode
+              </Text>
+              <Controller
+                control={control}
+                name="mode"
+                render={({ field: { onChange, value } }) => (
+                  <SlidingSegmentedControl
+                    options={SAVING_MODE_OPTIONS}
+                    value={value}
+                    onChange={onChange}
+                    accent="lime"
+                    accessibilityLabel="Saving mode"
+                  />
+                )}
+              />
+            </View>
 
-          <View className="gap-2">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Target Deadline (Optional)
-            </Text>
-            <Controller
-              control={control}
-              name="deadline"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  autoCapitalize="none"
-                  accessibilityLabel="Target deadline in YYYY-MM-DD format"
-                  className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-              )}
-            />
-            {errors.deadline ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                {errors.deadline.message}
+            <View className="gap-2">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Deadline (Optional)
               </Text>
-            ) : null}
-          </View>
+              <Controller
+                control={control}
+                name="deadline"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <TextInput
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    autoCapitalize="none"
+                    accessibilityLabel="Target deadline in YYYY-MM-DD format"
+                    className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                )}
+              />
+              {errors.deadline ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                  {errors.deadline.message}
+                </Text>
+              ) : null}
+            </View>
 
-          <View className="gap-2">
-            <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-              Your Personal Target in Rp (Optional)
-            </Text>
-            <Controller
-              control={control}
-              name="personalTarget"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={formatRupiahInput(value)}
-                  onChangeText={(text) => onChange(parseRupiahInput(text))}
-                  onBlur={onBlur}
-                  placeholder="1.500.000"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  keyboardType="number-pad"
-                  accessibilityLabel="Personal Target in Rupiah"
-                  className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-              )}
-            />
-            {personalPreview !== null && personalPreview > 0 ? (
-              <Text className="tabular-nums text-[13px] font-normal leading-[18px] text-ink-secondary">
-                Preview: {formatRupiah(personalPreview)}
+            <View className="gap-2">
+              <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                Personal Target (Rp, Optional)
               </Text>
-            ) : null}
-            {errors.personalTarget ? (
-              <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                {errors.personalTarget.message}
-              </Text>
-            ) : null}
-          </View>
-        </Card>
+              <Controller
+                control={control}
+                name="personalTarget"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <TextInput
+                    value={formatRupiahInput(value)}
+                    onChangeText={(text) => onChange(parseRupiahInput(text))}
+                    onBlur={onBlur}
+                    placeholder="0"
+                    placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                    keyboardType="number-pad"
+                    accessibilityLabel="Personal Target in Rupiah"
+                    className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                  />
+                )}
+              />
+              {errors.personalTarget ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                  {errors.personalTarget.message}
+                </Text>
+              ) : null}
+            </View>
+          </Card>
 
           <AnimatedAccordion expanded={watchedMode === 'treasurer'}>
             <View className="pt-6">
               <Card variant="surface" className="gap-5">
-                <View className="gap-1.5">
-                  <StatusPill label="Treasurer Payout Destination" tone="sky" />
-                  <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                    Visible only to active goal members so they know where to transfer externally.
-                  </Text>
-                </View>
+                <Text className="font-display text-[16px] leading-[22px] text-ink-primary">
+                  Payout Destination
+                </Text>
 
                 <View className="gap-2">
                   <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
@@ -422,8 +389,6 @@ export default function CreateGoalScreen() {
                         value={value}
                         onChangeText={onChange}
                         onBlur={onBlur}
-                        placeholder="BCA, Bank Jago, GoPay, OVO"
-                        placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
                         accessibilityLabel="Payout provider"
                         className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                       />
@@ -448,8 +413,7 @@ export default function CreateGoalScreen() {
                         value={value}
                         onChangeText={onChange}
                         onBlur={onBlur}
-                        placeholder="1029448190"
-                        placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                        keyboardType="number-pad"
                         accessibilityLabel="Payout account number"
                         className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                       />
@@ -474,8 +438,6 @@ export default function CreateGoalScreen() {
                         value={value}
                         onChangeText={onChange}
                         onBlur={onBlur}
-                        placeholder="Ardi Pratama"
-                        placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
                         accessibilityLabel="Payout account holder name"
                         className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                       />
@@ -506,15 +468,9 @@ export default function CreateGoalScreen() {
           onPress={handleSubmit(onSubmit, () => triggerNotificationHaptic('error'))}
         />
 
-        <Card variant="secondary" className="gap-1.5">
-          <Text className="text-[12px] font-semibold leading-[16px] text-ink-primary">
-            Non-Custodial Notice
-          </Text>
-          <Text className="text-[12px] font-normal leading-[18px] text-ink-secondary">
-            saveyourupiah tracks progress only and never holds funds. Transfers happen directly
-            between members outside the app.
-          </Text>
-        </Card>
+        <Text className="px-1 text-[11px] font-normal leading-[16px] text-ink-secondary">
+          saveyourupiah tracks progress only and never holds or transfers funds.
+        </Text>
       </View>
     </ScreenContainer>
   );

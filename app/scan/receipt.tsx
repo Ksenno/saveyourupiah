@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/SlidingSegmentedControl';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
+import { queryClient } from '@/lib/queryClient';
 import { listMyFriends } from '@/lib/api/friends';
 import {
   compressAndUploadReceipt,
@@ -723,6 +724,7 @@ export default function ScanReceiptScreen() {
         initialPaid[p.participant_id] = false;
       }
       setPaidMap(initialPaid);
+      void queryClient.invalidateQueries({ queryKey: ['splitBills'] });
       triggerNotificationHaptic('success');
     },
     onError: (err) => {
@@ -831,6 +833,7 @@ export default function ScanReceiptScreen() {
     try {
       await setSplitParticipantPaid(participantId, next);
       setPaidMap((prev) => ({ ...prev, [participantId]: next }));
+      void queryClient.invalidateQueries({ queryKey: ['splitBills'] });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not update payment status.';
       if (Platform.OS === 'web') {

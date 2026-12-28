@@ -6,23 +6,23 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#111A14",
+    "backgroundColor": "#161616",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#111A14"
+      "backgroundColor": "#161616"
     },
     "ios": {
       "bundleIdentifier": "com.saveyourupiah.app",
       "supportsTablet": false,
-      "backgroundColor": "#111A14"
+      "backgroundColor": "#161616"
     },
     "android": {
       "package": "com.saveyourupiah.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#111A14"
+        "backgroundColor": "#161616"
       }
     },
     "web": {

@@ -23,6 +23,7 @@ import { ChevronLeft } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '@/hooks/useAuth';
 import { queryClient } from '@/lib/queryClient';
+import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { DARK_FOREST_COLORS, FONT_FAMILIES } from '@/theme/tokens';
 import { triggerSelectionHaptic } from '@/utils/haptics';
 
@@ -105,6 +106,10 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
+    void usePreferencesStore.getState().hydrate();
+  }, []);
+
+  useEffect(() => {
     if (fontsLoaded || fontError) {
       SplashScreen.hideAsync().catch(() => {});
     }
@@ -172,6 +177,14 @@ export default function RootLayout() {
               <Stack.Screen name="scan/transfer-proof" options={{ title: 'Transfer Proof' }} />
               <Stack.Screen name="goals/new" options={{ title: 'Create Shared Goal' }} />
               <Stack.Screen name="goals/[id]" options={{ title: 'Shared Goal' }} />
+              <Stack.Screen name="settings/index" options={{ title: 'Settings & Preferences' }} />
+              <Stack.Screen name="settings/preferences" options={{ title: 'Preferences' }} />
+              <Stack.Screen
+                name="settings/account-security"
+                options={{ title: 'Account & Security' }}
+              />
+              <Stack.Screen name="settings/account" options={{ title: 'Account' }} />
+              <Stack.Screen name="settings/about" options={{ title: 'About' }} />
               <Stack.Screen name="bill/[token]" options={{ headerShown: false }} />
             </Stack>
           </ThemeProvider>

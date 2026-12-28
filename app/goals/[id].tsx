@@ -47,7 +47,7 @@ import {
   type GoalMemberSummary,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
-import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
+import { formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 function getInitials(name: string): string {
@@ -492,7 +492,6 @@ export default function GoalDetailScreen() {
 
   const { goal, members, contributions, streaks } = summaryQuery.data;
   const heroProgress = clampPercent(goal.progress_percent);
-  const depositPreview = /^\d+$/.test(depositAmount.trim()) ? Number(depositAmount.trim()) : null;
   const isTreasurer = goal.mode === 'treasurer' && goal.is_treasurer === true;
 
   const sectionTabOptions: readonly SegmentedOption<GoalSectionTab>[] = [
@@ -744,13 +743,25 @@ export default function GoalDetailScreen() {
             <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
               Confirmed Total
             </Text>
-            <CurrencyText amount={goal.confirmed_total} size="hero" tone="onLime" animated />
-            <View className="flex-row items-center justify-between gap-2 pt-0.5">
-              <View className="flex-row items-center gap-1">
+            <CurrencyText
+              amount={goal.confirmed_total}
+              size="hero"
+              tone="onLime"
+              animated
+              fullSpinOnMount
+            />
+            <View className="flex-row items-end justify-between gap-2 pt-0.5">
+              <View className="flex-row items-end gap-1">
                 <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
                   of
                 </Text>
-                <CurrencyText amount={goal.target_amount} size="meta" tone="onLime" />
+                <CurrencyText
+                  amount={goal.target_amount}
+                  size="meta"
+                  tone="onLime"
+                  animated
+                  fullSpinOnMount
+                />
                 <Text className="text-[12px] font-medium leading-[16px] text-ink-on-lime-muted">
                   target
                 </Text>
@@ -1010,11 +1021,6 @@ export default function GoalDetailScreen() {
                       accessibilityLabel="Deposit amount in Rupiah"
                       className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
                     />
-                    {depositPreview !== null && depositPreview > 0 ? (
-                      <Text className="tabular-nums text-[12px] font-normal leading-[16px] text-ink-secondary">
-                        Preview: {formatRupiah(depositPreview)}
-                      </Text>
-                    ) : null}
                   </View>
 
                   <View className="gap-2">
@@ -1109,11 +1115,25 @@ export default function GoalDetailScreen() {
                       </View>
 
                       <View className="items-end">
-                        <CurrencyText amount={member.confirmed_total} size="row" tone="light" />
+                        <CurrencyText
+                          amount={member.confirmed_total}
+                          size="row"
+                          tone="light"
+                          animated
+                          fullSpinOnMount
+                        />
                         {member.personal_target && BigInt(member.personal_target) > 0n ? (
-                          <View className="flex-row items-center gap-1">
-                            <Text className="text-[11px] font-normal text-ink-secondary">/</Text>
-                            <CurrencyText amount={member.personal_target} size="meta" tone="muted" />
+                          <View className="flex-row items-end gap-1">
+                            <Text className="text-[11px] leading-[16px] font-normal text-ink-secondary">
+                              /
+                            </Text>
+                            <CurrencyText
+                              amount={member.personal_target}
+                              size="meta"
+                              tone="muted"
+                              animated
+                              fullSpinOnMount
+                            />
                           </View>
                         ) : null}
                       </View>

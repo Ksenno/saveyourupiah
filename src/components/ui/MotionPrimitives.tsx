@@ -243,6 +243,11 @@ export function AnimatedAccordion({
   duration = 240,
 }: AnimatedAccordionProps) {
   const reducedMotion = useReducedMotion();
+  const [hasEverExpanded, setHasEverExpanded] = useState(expanded);
+  if (expanded && !hasEverExpanded) {
+    setHasEverExpanded(true);
+  }
+
   const [contentHeight, setContentHeight] = useState(0);
   const hasMeasuredRef = useRef(false);
 
@@ -256,8 +261,23 @@ export function AnimatedAccordion({
 
     if (!hasMeasuredRef.current) {
       hasMeasuredRef.current = true;
-      animatedHeight.set(expanded ? contentHeight : 0);
-      animatedOpacity.set(expanded ? 1 : 0);
+      if (expanded && !reducedMotion) {
+        animatedHeight.set(
+          withTiming(contentHeight, {
+            duration,
+            easing: ACCORDION_EASING,
+          }),
+        );
+        animatedOpacity.set(
+          withTiming(1, {
+            duration: Math.max(120, Math.round(duration * 0.85)),
+            easing: ACCORDION_EASING,
+          }),
+        );
+      } else {
+        animatedHeight.set(expanded ? contentHeight : 0);
+        animatedOpacity.set(expanded ? 1 : 0);
+      }
       return;
     }
 
@@ -290,10 +310,14 @@ export function AnimatedAccordion({
 
   const handleContentLayout = (event: LayoutChangeEvent) => {
     const measured = Math.ceil(event.nativeEvent.layout.height);
-    if (measured > 0 && measured !== contentHeight) {
+    if (measured > 0 && Math.abs(measured - contentHeight) >= 2) {
       setContentHeight(measured);
     }
   };
+
+  if (!hasEverExpanded) {
+    return null;
+  }
 
   return (
     <Animated.View
