@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,10 +14,14 @@ import {
 import Animated, {
   cancelAnimation,
   Easing,
+  interpolateColor,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withRepeat,
+  withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -39,7 +43,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CurrencyText } from '@/components/ui/CurrencyText';
 import { InitialAvatar } from '@/components/ui/InitialAvatar';
-import { FadeInEntrance } from '@/components/ui/MotionPrimitives';
+import { AnimatedAccordion, FadeInEntrance } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import {
   SlidingSegmentedControl,
@@ -59,7 +63,7 @@ import {
 import { useSplitDraftStore, type DraftItem, type SplitMode } from '@/store/useSplitDraftStore';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
 import { calculateSplitBill, SplitCalculationError } from '@/utils/calculateSplitBill';
-import { formatRupiah } from '@/utils/currency';
+import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 type ScanStep = 'idle' | 'compressing' | 'extracting';
@@ -81,6 +85,304 @@ const MODE_OPTIONS: readonly SegmentedOption<SplitMode>[] = MODES.map((mode) => 
   value: mode.id,
   label: mode.label,
 }));
+
+interface AnimatedPlusToggleButtonProps {
+  expanded: boolean;
+  onPress: () => void;
+  accessibilityLabel: string;
+}
+
+const PLUS_TOGGLE_SPRING = {
+  damping: 16,
+  stiffness: 320,
+  mass: 0.7,
+} as const;
+
+function AnimatedPlusToggleButton({
+  expanded,
+  onPress,
+  accessibilityLabel,
+}: AnimatedPlusToggleButtonProps) {
+  const reducedMotion = useReducedMotion();
+  const rotation = useSharedValue(expanded ? 45 : 0);
+  const scale = useSharedValue(1);
+
+  useEffect(() => {
+    const targetDeg = expanded ? 45 : 0;
+    if (reducedMotion) {
+      rotation.set(targetDeg);
+      return;
+    }
+    rotation.set(withSpring(targetDeg, PLUS_TOGGLE_SPRING));
+  }, [expanded, reducedMotion, rotation]);
+
+  const buttonAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const iconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
+  return (
+    <Animated.View style={buttonAnimatedStyle}>
+      <Pressable
+        onPressIn={() => {
+          if (!reducedMotion) {
+            scale.set(withTiming(0.88, { duration: 60 }));
+          }
+        }}
+        onPressOut={() => {
+          if (!reducedMotion) {
+            scale.set(withSpring(1, PLUS_TOGGLE_SPRING));
+          }
+        }}
+        onPress={() => {
+          triggerSelectionHaptic();
+          if (!reducedMotion) {
+            scale.set(
+              withSequence(
+                withTiming(1.08, { duration: 75 }),
+                withSpring(1, PLUS_TOGGLE_SPRING),
+              ),
+            );
+          }
+          onPress();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ expanded }}
+        className="h-11 w-11 items-center justify-center rounded-pill bg-accent-lime"
+      >
+        <Animated.View style={iconAnimatedStyle}>
+          <Plus size={18} color={DARK_FOREST_COLORS.text.onLime} />
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+interface AnimatedRescanButtonProps {
+  onPress: () => void;
+}
+
+const RESCAN_SPRING = {
+  damping: 18,
+  stiffness: 260,
+  mass: 0.75,
+} as const;
+
+const RESCAN_SHEEN_EASE = Easing.bezier(0.22, 1, 0.36, 1);
+const RESCAN_MOUNT_SHEEN_DURATION_MS = 860;
+const RESCAN_PRESS_SHEEN_DURATION_MS = 520;
+const RESCAN_TRIGGER_DELAY_MS = 460;
+
+function AnimatedRescanButton({ onPress }: AnimatedRescanButtonProps) {
+  const reducedMotion = useReducedMotion();
+  const buttonWidthRef = useRef(104);
+  const scale = useSharedValue(1);
+  const iconRotate = useSharedValue(0);
+  const sweepX = useSharedValue(-36);
+  const sweepOpacity = useSharedValue(0);
+  const borderProgress = useSharedValue(0);
+
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isTriggeringRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+      cancelAnimation(scale);
+      cancelAnimation(iconRotate);
+      cancelAnimation(sweepX);
+      cancelAnimation(sweepOpacity);
+      cancelAnimation(borderProgress);
+    };
+  }, [scale, iconRotate, sweepX, sweepOpacity, borderProgress]);
+
+  // Subtle, silky one-shot rewind + sheen cue on mount (no idle loop).
+  useEffect(() => {
+    if (reducedMotion) {
+      return;
+    }
+    const targetX = buttonWidthRef.current + 36;
+    iconRotate.set(
+      withDelay(
+        300,
+        withSequence(
+          withTiming(-24, { duration: 220, easing: Easing.out(Easing.cubic) }),
+          withSpring(0, RESCAN_SPRING),
+        ),
+      ),
+    );
+    sweepX.set(-36);
+    sweepOpacity.set(
+      withDelay(
+        300,
+        withSequence(
+          withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) }),
+          withDelay(320, withTiming(0, { duration: 320, easing: Easing.in(Easing.quad) })),
+        ),
+      ),
+    );
+    sweepX.set(
+      withDelay(
+        300,
+        withTiming(targetX, {
+          duration: RESCAN_MOUNT_SHEEN_DURATION_MS,
+          easing: RESCAN_SHEEN_EASE,
+        }),
+      ),
+    );
+  }, [reducedMotion, iconRotate, sweepX, sweepOpacity]);
+
+  const containerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    borderColor: interpolateColor(
+      borderProgress.value,
+      [0, 1],
+      [DARK_FOREST_COLORS.border.subtle, DARK_FOREST_COLORS.accent.lime],
+    ),
+  }));
+
+  const iconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${iconRotate.value}deg` }],
+  }));
+
+  const sweepAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: sweepOpacity.value,
+    transform: [{ translateX: sweepX.value }, { skewX: '-20deg' }],
+  }));
+
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const measured = Math.ceil(event.nativeEvent.layout.width);
+    if (measured > 0) {
+      buttonWidthRef.current = measured;
+    }
+  };
+
+  const handlePressIn = () => {
+    if (reducedMotion || isTriggeringRef.current) {
+      return;
+    }
+    scale.set(withTiming(0.92, { duration: 75 }));
+    iconRotate.set(withTiming(-42, { duration: 90, easing: Easing.out(Easing.quad) }));
+    borderProgress.set(withTiming(0.65, { duration: 90 }));
+  };
+
+  const handlePressOut = () => {
+    if (reducedMotion || isTriggeringRef.current) {
+      return;
+    }
+    scale.set(withSpring(1, RESCAN_SPRING));
+    iconRotate.set(withSpring(0, RESCAN_SPRING));
+    borderProgress.set(withTiming(0, { duration: 180 }));
+  };
+
+  const handlePress = () => {
+    if (isTriggeringRef.current) {
+      return;
+    }
+    triggerSelectionHaptic();
+
+    if (reducedMotion) {
+      onPress();
+      return;
+    }
+
+    isTriggeringRef.current = true;
+
+    // Tactile pop + gentle lime border flash
+    scale.set(
+      withSequence(
+        withTiming(1.05, { duration: 120, easing: Easing.out(Easing.cubic) }),
+        withSpring(1, RESCAN_SPRING),
+      ),
+    );
+    borderProgress.set(
+      withSequence(
+        withTiming(1, { duration: 140, easing: Easing.out(Easing.quad) }),
+        withDelay(200, withTiming(0, { duration: 220, easing: Easing.in(Easing.quad) })),
+      ),
+    );
+
+    // Smooth counter-clockwise shutter rewind spin
+    iconRotate.set(
+      withTiming(-360, { duration: 420, easing: RESCAN_SHEEN_EASE }),
+    );
+
+    // Smooth right-to-left layered sheen across the pill
+    cancelAnimation(sweepX);
+    cancelAnimation(sweepOpacity);
+    sweepX.set(buttonWidthRef.current + 36);
+    sweepOpacity.set(
+      withSequence(
+        withTiming(1, { duration: 120, easing: Easing.out(Easing.quad) }),
+        withDelay(180, withTiming(0, { duration: 220, easing: Easing.in(Easing.quad) })),
+      ),
+    );
+    sweepX.set(
+      withTiming(-36, {
+        duration: RESCAN_PRESS_SHEEN_DURATION_MS,
+        easing: RESCAN_SHEEN_EASE,
+      }),
+    );
+
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      isTriggeringRef.current = false;
+      onPress();
+    }, RESCAN_TRIGGER_DELAY_MS);
+  };
+
+  return (
+    <Animated.View
+      onLayout={handleLayout}
+      style={containerAnimatedStyle}
+      className="overflow-hidden rounded-pill border bg-surface"
+    >
+      {/* Flat matte layered satin sheen (clipped inside pill) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            top: -4,
+            bottom: -4,
+            left: 0,
+            width: 24,
+            alignItems: 'center',
+            backgroundColor: 'rgba(232, 255, 64, 0.14)',
+          },
+          sweepAnimatedStyle,
+        ]}
+      >
+        <View
+          style={{
+            width: 8,
+            height: '100%',
+            backgroundColor: 'rgba(232, 255, 64, 0.28)',
+          }}
+        />
+      </Animated.View>
+      <Pressable
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel="Rescan receipt"
+        className="min-h-[44px] flex-row items-center gap-1.5 px-3.5"
+      >
+        <Animated.View style={iconAnimatedStyle}>
+          <RotateCcw size={14} color={DARK_FOREST_COLORS.accent.lime} />
+        </Animated.View>
+        <Text className="text-[12px] font-semibold text-ink-primary">Rescan</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
 
 interface ReceiptScanLaserFrameProps {
   isScanning: boolean;
@@ -266,9 +568,6 @@ export default function ScanReceiptScreen() {
   const discountAmount = useSplitDraftStore((s) => s.discountAmount);
   const publicPayoutInfoEnabled = useSplitDraftStore((s) => s.publicPayoutInfoEnabled);
   const hasEnteredReview = useSplitDraftStore((s) => s.hasEnteredReview);
-  const scanConfidence = useSplitDraftStore((s) => s.scanConfidence);
-  const scanNotes = useSplitDraftStore((s) => s.scanNotes);
-  const scanWarningDismissed = useSplitDraftStore((s) => s.scanWarningDismissed);
   const participants = useSplitDraftStore((s) => s.participants);
   const items = useSplitDraftStore((s) => s.items);
 
@@ -276,7 +575,6 @@ export default function ScanReceiptScreen() {
   const setSplitMode = useSplitDraftStore((s) => s.setSplitMode);
   const setReceiptImagePath = useSplitDraftStore((s) => s.setReceiptImagePath);
   const setHasEnteredReview = useSplitDraftStore((s) => s.setHasEnteredReview);
-  const dismissScanWarning = useSplitDraftStore((s) => s.dismissScanWarning);
   const setCharges = useSplitDraftStore((s) => s.setCharges);
   const setPublicPayoutInfoEnabled = useSplitDraftStore((s) => s.setPublicPayoutInfoEnabled);
   const addParticipant = useSplitDraftStore((s) => s.addParticipant);
@@ -320,24 +618,32 @@ export default function ScanReceiptScreen() {
       setScanPreviewUri(localUri);
       setScanStep('compressing');
       const uploaded = await compressAndUploadReceipt(user.id, localUri);
-      setReceiptImagePath(uploaded.path);
       setScanStep('extracting');
-      return scanReceipt(uploaded.path, uploaded.mimeType);
+      const receipt = await scanReceipt(uploaded.path, uploaded.mimeType);
+      if (receipt.confidence !== 'high') {
+        throw new EdgeApiError(
+          'RECEIPT_UNREADABLE',
+          'Image looks unclear, cropped, or not a valid receipt. Please rescan with a clearer photo showing all prices and the total.',
+        );
+      }
+      return { receipt, uploadedPath: uploaded.path };
     },
-    onSuccess: (receipt) => {
+    onSuccess: ({ receipt, uploadedPath }) => {
+      setReceiptImagePath(uploadedPath);
       applyScannedReceipt(receipt);
       setScanError(null);
       setIsEditingCharges(false);
       setIsAddingItem(false);
       setIsAddingParticipantInReview(false);
       setEditingItemRef(null);
-      triggerNotificationHaptic(receipt.confidence === 'medium' ? 'warning' : 'success');
+      triggerNotificationHaptic('success');
     },
     onError: (err) => {
+      setReceiptImagePath(null);
       const message =
         err instanceof EdgeApiError
           ? err.message
-          : 'Could not read this receipt automatically. Try a clearer photo or enter items manually.';
+          : 'Image looks unclear or not a valid receipt. Please rescan with a clearer photo.';
       setScanError(message);
       triggerNotificationHaptic('error');
     },
@@ -471,8 +777,10 @@ export default function ScanReceiptScreen() {
     setIsEditingCharges(false);
   };
 
-  const handleResetToCapture = () => {
-    triggerSelectionHaptic();
+  const handleResetToCapture = (skipHaptic = false) => {
+    if (!skipHaptic) {
+      triggerSelectionHaptic();
+    }
     resetDraft();
     setSavedBill(null);
     setPaidMap({});
@@ -750,7 +1058,7 @@ export default function ScanReceiptScreen() {
               label="Start New Split"
               variant="forest"
               fullWidth
-              onPress={handleResetToCapture}
+              onPress={() => handleResetToCapture()}
             />
           </View>
         </View>
@@ -897,7 +1205,7 @@ export default function ScanReceiptScreen() {
 
           {scanError ? (
             <Card variant="secondary" className="gap-2 border-status-error">
-              <StatusPill label="Could not scan receipt" tone="error" />
+              <StatusPill label="Unclear or Invalid Receipt" tone="error" />
               <Text className="text-[13px] leading-[18px] text-ink-primary">{scanError}</Text>
             </Card>
           ) : null}
@@ -927,54 +1235,8 @@ export default function ScanReceiptScreen() {
           >
             {title.trim() || 'Receipt Summary'}
           </Text>
-          <Pressable
-            onPress={handleResetToCapture}
-            accessibilityRole="button"
-            accessibilityLabel="Rescan receipt"
-            className="min-h-[44px] flex-row items-center gap-1.5 rounded-pill border border-border-subtle bg-surface px-3.5"
-          >
-            <RotateCcw size={14} color={DARK_FOREST_COLORS.text.primary} />
-            <Text className="text-[12px] font-semibold text-ink-primary">Rescan</Text>
-          </Pressable>
+          <AnimatedRescanButton onPress={() => handleResetToCapture(true)} />
         </View>
-
-        {scanConfidence === 'medium' && !scanWarningDismissed ? (
-          <FadeInEntrance delay={0}>
-            <Card variant="secondary" className="gap-2.5 border-accent-sky/60">
-              <View className="flex-row items-center justify-between gap-2">
-                <StatusPill label="Double-Check Prices" tone="sky" />
-                <Pressable
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    dismissScanWarning();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss scan review notice"
-                  hitSlop={10}
-                  className="min-h-[44px] min-w-[44px] items-center justify-center rounded-pill"
-                >
-                  <X size={16} color={DARK_FOREST_COLORS.text.secondary} />
-                </Pressable>
-              </View>
-              <Text className="text-[13px] leading-[18px] text-ink-primary">
-                Some parts of this receipt were slightly unclear. Verify each item price, tax, and
-                total before splitting.
-              </Text>
-              {scanNotes.length > 0 ? (
-                <View className="gap-1 border-t border-border-subtle pt-2">
-                  {scanNotes.map((note, idx) => (
-                    <Text
-                      key={`${idx}-${note}`}
-                      className="text-[12px] leading-[17px] text-ink-secondary"
-                    >
-                      • {note}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-            </Card>
-          </FadeInEntrance>
-        ) : null}
 
         {/* Top Section: Ordered Items List ONLY (No assignment controls here) */}
         <Card variant="surface" className="gap-3">
@@ -1038,12 +1300,12 @@ export default function ScanReceiptScreen() {
                         className="min-h-[44px] w-[68px] rounded-input border border-border-subtle bg-surface px-3 text-[14px] text-ink-primary"
                       />
                       <TextInput
-                        value={item.unitPrice}
-                        onChangeText={(t) => updateItem(item.ref, { unitPrice: t })}
+                        value={formatRupiahInput(item.unitPrice)}
+                        onChangeText={(t) => updateItem(item.ref, { unitPrice: parseRupiahInput(t) })}
                         keyboardType="number-pad"
                         placeholder="Unit price (Rp)"
                         placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                        className="min-h-[44px] flex-1 rounded-input border border-border-subtle bg-surface px-3 text-[14px] text-ink-primary"
+                        className="tabular-nums min-h-[44px] flex-1 rounded-input border border-border-subtle bg-surface px-3 text-[14px] text-ink-primary"
                       />
                       <Pressable
                         onPress={() => {
@@ -1146,28 +1408,28 @@ export default function ScanReceiptScreen() {
                 <View className="flex-1 gap-1">
                   <Text className="text-[12px] text-ink-secondary">Tax (Rp)</Text>
                   <TextInput
-                    value={taxAmount}
-                    onChangeText={(t) => setCharges({ taxAmount: t })}
+                    value={formatRupiahInput(taxAmount)}
+                    onChangeText={(t) => setCharges({ taxAmount: parseRupiahInput(t) })}
                     keyboardType="number-pad"
-                    className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
+                    className="tabular-nums min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
                   />
                 </View>
                 <View className="flex-1 gap-1">
                   <Text className="text-[12px] text-ink-secondary">Service (Rp)</Text>
                   <TextInput
-                    value={serviceAmount}
-                    onChangeText={(t) => setCharges({ serviceAmount: t })}
+                    value={formatRupiahInput(serviceAmount)}
+                    onChangeText={(t) => setCharges({ serviceAmount: parseRupiahInput(t) })}
                     keyboardType="number-pad"
-                    className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
+                    className="tabular-nums min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
                   />
                 </View>
                 <View className="flex-1 gap-1">
                   <Text className="text-[12px] text-ink-secondary">Discount (Rp)</Text>
                   <TextInput
-                    value={discountAmount}
-                    onChangeText={(t) => setCharges({ discountAmount: t })}
+                    value={formatRupiahInput(discountAmount)}
+                    onChangeText={(t) => setCharges({ discountAmount: parseRupiahInput(t) })}
                     keyboardType="number-pad"
-                    className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
+                    className="tabular-nums min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
                   />
                 </View>
               </View>
@@ -1206,13 +1468,13 @@ export default function ScanReceiptScreen() {
                   className="min-h-[44px] w-[68px] rounded-input border border-border-subtle bg-surface px-3 text-[14px] text-ink-primary"
                 />
                 <TextInput
-                  value={newItemPrice}
-                  onChangeText={(t) => setNewItemPrice(parseInputDigits(t))}
+                  value={formatRupiahInput(newItemPrice)}
+                  onChangeText={(t) => setNewItemPrice(parseRupiahInput(t))}
                   keyboardType="number-pad"
                   placeholder="Unit price (Rp)"
                   placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
                   onSubmitEditing={handleAddItem}
-                  className="min-h-[44px] flex-1 rounded-input border border-border-subtle bg-surface px-3 text-[14px] text-ink-primary"
+                  className="tabular-nums min-h-[44px] flex-1 rounded-input border border-border-subtle bg-surface px-3 text-[14px] text-ink-primary"
                 />
                 <Pressable
                   onPress={handleAddItem}
@@ -1247,43 +1509,34 @@ export default function ScanReceiptScreen() {
 
         {/* Participants List */}
         <Card variant="surface" className="gap-3">
-          <View className="flex-row items-center justify-between gap-2">
-            <Text className="flex-1 font-display text-[16px] text-ink-primary">
-              Assign by Person ({participants.length})
-            </Text>
-            <View className="flex-row items-center gap-2">
-              {participants.length > 0 && items.length > 0 ? (
-                <Pressable
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    assignAllItemsEqually();
-                  }}
-                  accessibilityRole="button"
-                  className="min-h-[44px] justify-center rounded-pill border border-border-subtle bg-canvas px-3.5"
-                >
-                  <Text className="text-[12px] font-semibold text-accent-sky">Split all</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  setIsAddingParticipantInReview((prev) => !prev);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Add person"
-                className="h-11 w-11 items-center justify-center rounded-pill bg-accent-lime"
-              >
-                {isAddingParticipantInReview ? (
-                  <X size={18} color={DARK_FOREST_COLORS.text.onLime} />
-                ) : (
-                  <Plus size={18} color={DARK_FOREST_COLORS.text.onLime} />
-                )}
-              </Pressable>
+          <View>
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="flex-1 font-display text-[16px] text-ink-primary">
+                Assign by Person ({participants.length})
+              </Text>
+              <View className="flex-row items-center gap-2">
+                {participants.length > 0 && items.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      assignAllItemsEqually();
+                    }}
+                    accessibilityRole="button"
+                    className="min-h-[44px] justify-center rounded-pill border border-border-subtle bg-canvas px-3.5"
+                  >
+                    <Text className="text-[12px] font-semibold text-accent-sky">Split all</Text>
+                  </Pressable>
+                ) : null}
+                <AnimatedPlusToggleButton
+                  expanded={isAddingParticipantInReview}
+                  accessibilityLabel={isAddingParticipantInReview ? 'Close add person' : 'Add person'}
+                  onPress={() => setIsAddingParticipantInReview((prev) => !prev)}
+                />
+              </View>
             </View>
-          </View>
 
-          {isAddingParticipantInReview ? (
-            <View className="gap-2.5 rounded-input border border-border-subtle bg-canvas p-3">
+            <AnimatedAccordion expanded={isAddingParticipantInReview}>
+              <View className="mt-3 gap-2.5 rounded-input border border-border-subtle bg-canvas p-3">
               <View className="flex-row items-center gap-2">
                 <TextInput
                   value={personNameInput}
@@ -1333,7 +1586,8 @@ export default function ScanReceiptScreen() {
                 </View>
               ) : null}
             </View>
-          ) : null}
+          </AnimatedAccordion>
+          </View>
 
           {participants.length === 0 ? (
             <Text className="text-[13px] text-ink-secondary">Tap + to add people.</Text>

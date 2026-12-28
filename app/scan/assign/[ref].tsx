@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -25,6 +25,12 @@ const POP_SPRING = {
   damping: 12,
   stiffness: 320,
   mass: 0.75,
+} as const;
+
+const ICON_SPIN_SPRING = {
+  damping: 18,
+  stiffness: 340,
+  mass: 0.65,
 } as const;
 
 function getInitials(name: string): string {
@@ -67,9 +73,31 @@ function AssignItemRow({
 }: AssignItemRowProps) {
   const reducedMotion = useReducedMotion();
   const badgeScale = useSharedValue(1);
+  const plusBtnScale = useSharedValue(1);
+  const plusIconRotation = useSharedValue(0);
+  const plusTurnsRef = useRef(0);
+  const minusBtnScale = useSharedValue(1);
+  const toggleIconScale = useSharedValue(1);
+  const toggleIconRotation = useSharedValue(0);
 
   const badgeAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: badgeScale.value }],
+  }));
+
+  const plusBtnAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: plusBtnScale.value }],
+  }));
+
+  const plusIconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${plusIconRotation.value}deg` }],
+  }));
+
+  const minusBtnAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: minusBtnScale.value }],
+  }));
+
+  const toggleIconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: toggleIconScale.value }, { rotate: `${toggleIconRotation.value}deg` }],
   }));
 
   const triggerBadgePop = () => {
@@ -81,6 +109,42 @@ function AssignItemRow({
     badgeScale.set(
       withSequence(withTiming(1.16, { duration: 75 }), withSpring(1, POP_SPRING)),
     );
+  };
+
+  const triggerPlusAnimation = () => {
+    if (reducedMotion) {
+      plusBtnScale.set(1);
+      plusIconRotation.set(0);
+      return;
+    }
+    plusBtnScale.set(
+      withSequence(withTiming(1.12, { duration: 70 }), withSpring(1, POP_SPRING)),
+    );
+    plusTurnsRef.current += 1;
+    plusIconRotation.set(withSpring(plusTurnsRef.current * 90, ICON_SPIN_SPRING));
+  };
+
+  const triggerMinusAnimation = () => {
+    if (reducedMotion) {
+      minusBtnScale.set(1);
+      return;
+    }
+    minusBtnScale.set(
+      withSequence(withTiming(0.88, { duration: 60 }), withSpring(1, POP_SPRING)),
+    );
+  };
+
+  const triggerToggleIconAnimation = (willBeAdded: boolean) => {
+    if (reducedMotion) {
+      toggleIconScale.set(1);
+      toggleIconRotation.set(0);
+      return;
+    }
+    toggleIconScale.set(
+      withSequence(withTiming(0.55, { duration: 55 }), withSpring(1, POP_SPRING)),
+    );
+    toggleIconRotation.set(willBeAdded ? -45 : 45);
+    toggleIconRotation.set(withSpring(0, ICON_SPIN_SPRING));
   };
 
   const lineTotal = BigInt(item.unitPrice || '0') * BigInt(item.quantity);
@@ -130,20 +194,33 @@ function AssignItemRow({
 
       {item.quantity > 1 ? (
         <View className="flex-row items-center gap-1.5">
-          <Pressable
-            onPress={() => {
-              triggerBadgePop();
-              onSetWeight(item.ref, participantRef, Math.max(0, myQty - 1));
-            }}
-            disabled={myQty <= 0}
-            accessibilityRole="button"
-            accessibilityLabel={`Decrease ${item.name} for ${participantName}`}
-            className={`h-11 w-11 items-center justify-center rounded-pill border border-border-subtle bg-canvas ${
-              myQty <= 0 ? 'opacity-40' : ''
-            }`}
-          >
-            <Minus size={16} color={DARK_FOREST_COLORS.text.primary} />
-          </Pressable>
+          <Animated.View style={minusBtnAnimatedStyle}>
+            <Pressable
+              onPressIn={() => {
+                if (!reducedMotion && myQty > 0) {
+                  minusBtnScale.set(withTiming(0.88, { duration: 60 }));
+                }
+              }}
+              onPressOut={() => {
+                if (!reducedMotion) {
+                  minusBtnScale.set(withSpring(1, POP_SPRING));
+                }
+              }}
+              onPress={() => {
+                triggerBadgePop();
+                triggerMinusAnimation();
+                onSetWeight(item.ref, participantRef, Math.max(0, myQty - 1));
+              }}
+              disabled={myQty <= 0}
+              accessibilityRole="button"
+              accessibilityLabel={`Decrease ${item.name} for ${participantName}`}
+              className={`h-11 w-11 items-center justify-center rounded-pill border border-border-subtle bg-canvas ${
+                myQty <= 0 ? 'opacity-40' : ''
+              }`}
+            >
+              <Minus size={16} color={DARK_FOREST_COLORS.text.primary} />
+            </Pressable>
+          </Animated.View>
           <Animated.View
             style={badgeAnimatedStyle}
             className={`min-w-[34px] items-center justify-center rounded-pill border px-2 py-1 ${
@@ -160,35 +237,62 @@ function AssignItemRow({
               {myQty}
             </Text>
           </Animated.View>
-          <Pressable
-            onPress={() => {
-              triggerBadgePop();
-              onSetWeight(item.ref, participantRef, myQty + 1);
-            }}
-            disabled={remainingQty <= 0}
-            accessibilityRole="button"
-            accessibilityLabel={`Increase ${item.name} for ${participantName}`}
-            className={`h-11 w-11 items-center justify-center rounded-pill ${
-              remainingQty <= 0
-                ? 'border border-border-subtle bg-canvas opacity-40'
-                : 'bg-accent-lime'
-            }`}
-          >
-            <Plus
-              size={16}
-              color={
+          <Animated.View style={plusBtnAnimatedStyle}>
+            <Pressable
+              onPressIn={() => {
+                if (!reducedMotion && remainingQty > 0) {
+                  plusBtnScale.set(withTiming(0.86, { duration: 60 }));
+                }
+              }}
+              onPressOut={() => {
+                if (!reducedMotion) {
+                  plusBtnScale.set(withSpring(1, POP_SPRING));
+                }
+              }}
+              onPress={() => {
+                triggerBadgePop();
+                triggerPlusAnimation();
+                onSetWeight(item.ref, participantRef, myQty + 1);
+              }}
+              disabled={remainingQty <= 0}
+              accessibilityRole="button"
+              accessibilityLabel={`Increase ${item.name} for ${participantName}`}
+              className={`h-11 w-11 items-center justify-center rounded-pill ${
                 remainingQty <= 0
-                  ? DARK_FOREST_COLORS.text.secondary
-                  : DARK_FOREST_COLORS.text.onLime
-              }
-            />
-          </Pressable>
+                  ? 'border border-border-subtle bg-canvas opacity-40'
+                  : 'bg-accent-lime'
+              }`}
+            >
+              <Animated.View style={plusIconAnimatedStyle}>
+                <Plus
+                  size={16}
+                  color={
+                    remainingQty <= 0
+                      ? DARK_FOREST_COLORS.text.secondary
+                      : DARK_FOREST_COLORS.text.onLime
+                  }
+                />
+              </Animated.View>
+            </Pressable>
+          </Animated.View>
         </View>
       ) : (
         <Animated.View style={badgeAnimatedStyle}>
           <Pressable
+            onPressIn={() => {
+              if (!reducedMotion) {
+                badgeScale.set(withTiming(0.94, { duration: 60 }));
+              }
+            }}
+            onPressOut={() => {
+              if (!reducedMotion) {
+                badgeScale.set(withSpring(1, POP_SPRING));
+              }
+            }}
             onPress={() => {
+              const willBeAdded = myQty <= 0;
               triggerBadgePop();
+              triggerToggleIconAnimation(willBeAdded);
               onToggle(item.ref, participantRef);
             }}
             accessibilityRole="button"
@@ -200,12 +304,16 @@ function AssignItemRow({
           >
             {myQty > 0 ? (
               <>
-                <Check size={14} color={DARK_FOREST_COLORS.text.onLime} />
+                <Animated.View style={toggleIconAnimatedStyle}>
+                  <Check size={14} color={DARK_FOREST_COLORS.text.onLime} />
+                </Animated.View>
                 <Text className="ml-1 text-[13px] font-semibold text-ink-on-lime">Added</Text>
               </>
             ) : (
               <>
-                <Plus size={14} color={DARK_FOREST_COLORS.text.primary} />
+                <Animated.View style={toggleIconAnimatedStyle}>
+                  <Plus size={14} color={DARK_FOREST_COLORS.text.primary} />
+                </Animated.View>
                 <Text className="ml-1 text-[13px] font-semibold text-ink-primary">Add</Text>
               </>
             )}

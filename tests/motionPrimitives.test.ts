@@ -155,6 +155,19 @@ describe('SlidingSegmentedControl helpers', () => {
     expect(segmentedModule.resolveSegmentedIndex(options, 'equal')).toBe(1);
     expect(segmentedModule.resolveSegmentedIndex(options, 'other' as 'equal')).toBe(0);
   });
+
+  it('prevents segmented pill spring overshoot outside the track bounds', () => {
+    const { damping, stiffness, mass, overshootClamping } = segmentedModule.SLIDE_SPRING;
+    const criticalDamping = 2 * Math.sqrt(stiffness * mass);
+
+    expect(overshootClamping).toBe(true);
+    expect(damping).toBeGreaterThanOrEqual(criticalDamping);
+    expect(segmentedModule.clampPillTranslateX(-12, 160)).toBe(0);
+    expect(segmentedModule.clampPillTranslateX(80, 160)).toBe(80);
+    expect(segmentedModule.clampPillTranslateX(174, 160)).toBe(160);
+    expect(segmentedModule.clampPillTranslateX(Number.NaN, 160)).toBe(0);
+    expect(segmentedModule.clampPillTranslateX(50, 0)).toBe(0);
+  });
 });
 
 describe('MotionPrimitives helpers and design invariants', () => {

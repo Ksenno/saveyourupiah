@@ -21,7 +21,7 @@ import {
   sharedGoalKeys,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
-import { formatRupiah } from '@/utils/currency';
+import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 export default function ScanTransferProofScreen() {
@@ -388,9 +388,9 @@ export default function ScanTransferProofScreen() {
                     Transfer Amount (Rp)
                   </Text>
                   <TextInput
-                    value={amountInput}
-                    onChangeText={(text) => setAmountInput(text.replace(/[^\d]/g, ''))}
-                    placeholder="500000"
+                    value={formatRupiahInput(amountInput)}
+                    onChangeText={(text) => setAmountInput(parseRupiahInput(text))}
+                    placeholder="500.000"
                     placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
                     keyboardType="number-pad"
                     accessibilityLabel="Transfer amount in Rupiah"

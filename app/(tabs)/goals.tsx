@@ -82,12 +82,12 @@ function GoalCard({
             <View className="flex-row flex-wrap items-center gap-1.5">
               <StatusPill
                 label={goal.mode === 'treasurer' ? 'Treasurer' : 'Self-Managed'}
-                tone={goal.mode === 'treasurer' ? 'sky' : 'darkSky'}
+                tone={goal.is_treasurer && goal.pending_count > 0 ? 'darkSky' : goal.mode === 'treasurer' ? 'sky' : 'darkSky'}
               />
               {goal.is_treasurer && goal.pending_count > 0 ? (
                 <StatusPill
-                  label={`${goal.pending_count} pending`}
-                  tone="darkSky"
+                  label={`${goal.pending_count} to review`}
+                  tone="sky"
                 />
               ) : null}
             </View>

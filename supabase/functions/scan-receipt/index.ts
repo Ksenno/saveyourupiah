@@ -71,7 +71,7 @@ const RECEIPT_JSON_SCHEMA = {
       type: 'string',
       enum: ['high', 'medium', 'low'],
       description:
-        'Use "low" if any price, quantity, subtotal, or grand total is blurry, cropped, or unreadable; "medium" if totals are legible and consistent but some text needs user review; "high" only if everything is sharp and completely visible.',
+        'Use "high" ONLY when the image is clearly a receipt and every item name, quantity, price, subtotal, and grand total is sharp, completely visible, and mathematically consistent. Use "medium" or "low" if there is any blur, cropped total/price, faded digit, or if the image is not a receipt.',
     },
     notes: {
       type: 'array',
@@ -292,10 +292,9 @@ Deno.serve(async (req: Request) => {
     'For each line item, unit_price is the price per single unit (if the receipt shows line total for qty > 1, divide by qty).',
     'If tax, service charge, or discount is not present on the receipt, output "0".',
     'NEVER invent items, NEVER guess blurry/faded/double-exposed/shadowed digits, and NEVER fabricate a subtotal or grand_total if the bottom total section is cropped or missing.',
-    'Confidence rules:',
-    '- Set confidence to "low" if ANY item price, quantity, subtotal, or grand total is blurry, faded, shadowed, occluded, cropped, or unreadable, OR if the image is not a receipt. Briefly explain what is unclear in notes.',
-    '- Set confidence to "medium" ONLY when all item prices, subtotal, and grand total are legible and mathematically consistent, but minor text (such as an item name or merchant name) is slightly unclear or a faint digit required careful reading. List every uncertain item or field in notes.',
-    '- Set confidence to "high" ONLY when all item names, quantities, prices, charges, subtotal, and grand total are sharp, completely visible, and mathematically consistent.',
+    'Confidence rules (STRICT):',
+    '- Set confidence to "high" ONLY when the image is definitely a receipt AND all item names, quantities, prices, charges, subtotal, and grand total are sharp, completely visible, unambiguous, and mathematically consistent.',
+    '- Set confidence to "medium" or "low" if there is ANY doubt: any blurry/faded/shadowed/occluded price or quantity, any cropped subtotal or grand total, or if the image is not a receipt. Briefly explain why in notes.',
   ].join(' ');
 
   const startedAt = Date.now();
@@ -427,14 +426,15 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  if (validated.data.confidence === 'low') {
-    console.warn('scan-receipt rejected_low_confidence', {
+  if (validated.data.confidence !== 'high') {
+    console.warn('scan-receipt rejected_unreliable_confidence', {
       request_id: requestId,
+      confidence: validated.data.confidence,
       notes_count: validated.data.notes.length,
     });
     return jsonError(
       'RECEIPT_UNREADABLE',
-      'This receipt image is too unclear or cropped to read reliably. Take a sharper photo with all prices and the total visible, or enter items manually.',
+      'Image looks unclear, cropped, or not a valid receipt. Please rescan with a clearer photo showing all prices and the total.',
       422,
       requestId,
       false,
@@ -450,7 +450,7 @@ Deno.serve(async (req: Request) => {
     });
     return jsonError(
       'RECEIPT_UNREADABLE',
-      'Extracted receipt prices did not match the printed totals. Take a clearer photo or enter items manually.',
+      'Could not verify the prices against the printed total. Image may be unclear or not a receipt. Please rescan with a clearer photo.',
       422,
       requestId,
       false,

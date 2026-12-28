@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 import { sharedGoalKeys } from '@/lib/api/sharedGoals';
 import { supabase } from '@/lib/supabase';
 
+let channelInstanceCounter = 0;
+
 /**
  * Subscribes to Supabase Realtime postgres_changes for a single Shared Goal.
  * Never mutates balances or totals optimistically — invalidates TanStack Query
@@ -19,16 +21,24 @@ export function useGoalRealtime(goalId: string | undefined, enabled = true): voi
       return;
     }
 
+    let isActive = true;
     hasSubscribedRef.current = false;
     needsRefetchOnReconnectRef.current = false;
 
     const invalidateGoal = () => {
+      if (!isActive) {
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: sharedGoalKeys.detail(goalId) });
       void queryClient.invalidateQueries({ queryKey: sharedGoalKeys.all });
     };
 
+    // Unique topic per mount avoids Supabase's cached-channel collision when a
+    // screen remounts before async removeChannel() finishes (Strict Mode, Fast
+    // Refresh, or rapid navigation between Goal Detail and Transfer Proof).
+    channelInstanceCounter += 1;
     const channel = supabase
-      .channel(`shared-goal:${goalId}`)
+      .channel(`shared-goal:${goalId}:${channelInstanceCounter}`)
       .on(
         'postgres_changes',
         {
@@ -60,6 +70,9 @@ export function useGoalRealtime(goalId: string | undefined, enabled = true): voi
         invalidateGoal,
       )
       .subscribe((status) => {
+        if (!isActive) {
+          return;
+        }
         if (status === 'SUBSCRIBED') {
           if (hasSubscribedRef.current || needsRefetchOnReconnectRef.current) {
             invalidateGoal();
@@ -74,6 +87,7 @@ export function useGoalRealtime(goalId: string | undefined, enabled = true): voi
       });
 
     return () => {
+      isActive = false;
       void supabase.removeChannel(channel);
     };
   }, [enabled, goalId, queryClient]);

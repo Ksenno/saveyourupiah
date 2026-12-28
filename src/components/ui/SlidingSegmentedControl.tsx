@@ -23,11 +23,19 @@ export interface SlidingSegmentedControlProps<T extends string> {
   accessibilityLabel?: string;
 }
 
-const SLIDE_SPRING = {
-  damping: 22,
-  stiffness: 280,
+export const SLIDE_SPRING = {
+  damping: 32,
+  stiffness: 320,
   mass: 0.8,
+  overshootClamping: true,
 } as const;
+
+export function clampPillTranslateX(value: number, maxOffset: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(maxOffset) || maxOffset <= 0) {
+    return 0;
+  }
+  return Math.min(Math.max(value, 0), maxOffset);
+}
 
 export function resolveSegmentedIndex<T extends string>(
   options: readonly SegmentedOption<T>[],
@@ -53,12 +61,13 @@ export function SlidingSegmentedControl<T extends string>({
   const count = options.length;
   const activeIndex = resolveSegmentedIndex(options, value);
   const segmentWidth = count > 0 && innerWidth > 0 ? innerWidth / count : 0;
+  const maxOffset = Math.max(0, innerWidth - segmentWidth);
 
   useEffect(() => {
     if (segmentWidth <= 0) {
       return;
     }
-    const targetX = activeIndex * segmentWidth;
+    const targetX = clampPillTranslateX(activeIndex * segmentWidth, maxOffset);
 
     if (!initializedRef.current || lastIndexRef.current === activeIndex) {
       initializedRef.current = true;
@@ -73,11 +82,14 @@ export function SlidingSegmentedControl<T extends string>({
         ? withTiming(targetX, { duration: 80 })
         : withSpring(targetX, SLIDE_SPRING),
     );
-  }, [activeIndex, segmentWidth, reducedMotion, pillX]);
+  }, [activeIndex, segmentWidth, maxOffset, reducedMotion, pillX]);
 
-  const pillAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pillX.value }],
-  }));
+  const pillAnimatedStyle = useAnimatedStyle(() => {
+    const clampedX = maxOffset > 0 ? Math.min(Math.max(pillX.value, 0), maxOffset) : 0;
+    return {
+      transform: [{ translateX: clampedX }],
+    };
+  });
 
   const handleTrackLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
@@ -98,9 +110,12 @@ export function SlidingSegmentedControl<T extends string>({
     <View
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
-      className="rounded-input border border-border-subtle bg-surface-secondary p-1"
+      className="overflow-hidden rounded-input border border-border-subtle bg-surface-secondary p-1"
     >
-      <View onLayout={handleTrackLayout} className="relative flex-row items-center">
+      <View
+        onLayout={handleTrackLayout}
+        className="relative flex-row items-center overflow-hidden rounded-[7px]"
+      >
         {segmentWidth > 0 ? (
           <Animated.View
             pointerEvents="none"

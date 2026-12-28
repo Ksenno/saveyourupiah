@@ -23,7 +23,7 @@ import {
   type CreateSharedGoalInput,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS } from '@/theme/tokens';
-import { formatRupiah } from '@/utils/currency';
+import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic } from '@/utils/haptics';
 
 const SAVING_MODE_OPTIONS: readonly SegmentedOption<'treasurer' | 'self_managed'>[] = [
@@ -274,10 +274,10 @@ export default function CreateGoalScreen() {
               name="targetAmount"
               render={({ field: { onChange, onBlur, value } }) => (
                 <TextInput
-                  value={value}
-                  onChangeText={(text) => onChange(text.replace(/[^\d]/g, ''))}
+                  value={formatRupiahInput(value)}
+                  onChangeText={(text) => onChange(parseRupiahInput(text))}
                   onBlur={onBlur}
-                  placeholder="6000000"
+                  placeholder="6.000.000"
                   placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
                   keyboardType="number-pad"
                   accessibilityLabel="Target Amount in Rupiah"
@@ -357,10 +357,10 @@ export default function CreateGoalScreen() {
               name="personalTarget"
               render={({ field: { onChange, onBlur, value } }) => (
                 <TextInput
-                  value={value}
-                  onChangeText={(text) => onChange(text.replace(/[^\d]/g, ''))}
+                  value={formatRupiahInput(value)}
+                  onChangeText={(text) => onChange(parseRupiahInput(text))}
                   onBlur={onBlur}
-                  placeholder="1500000"
+                  placeholder="1.500.000"
                   placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
                   keyboardType="number-pad"
                   accessibilityLabel="Personal Target in Rupiah"

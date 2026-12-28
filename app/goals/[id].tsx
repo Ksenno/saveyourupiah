@@ -8,6 +8,7 @@ import {
   Eye,
   KeyRound,
   RefreshCw,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react-native';
@@ -22,6 +23,10 @@ import {
   FlatCelebrationBurst,
 } from '@/components/ui/MotionPrimitives';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import {
+  SlidingSegmentedControl,
+  type SegmentedOption,
+} from '@/components/ui/SlidingSegmentedControl';
 import { EmptyStateCard, ErrorStateCard, LoadingSkeleton } from '@/components/ui/StateBlocks';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useAuth } from '@/hooks/useAuth';
@@ -30,6 +35,7 @@ import {
   calculateGoalProgressPercent,
   createGoalContribution,
   createTransferProofSignedUrl,
+  deleteSharedGoal,
   formatStreakLabel,
   getGoalInviteCode,
   getGoalSummary,
@@ -41,7 +47,7 @@ import {
   type GoalMemberSummary,
 } from '@/lib/api/sharedGoals';
 import { DARK_FOREST_COLORS, ICON_STROKE_WIDTH } from '@/theme/tokens';
-import { formatRupiah } from '@/utils/currency';
+import { formatRupiah, formatRupiahInput, parseRupiahInput } from '@/utils/currency';
 import { triggerNotificationHaptic, triggerSelectionHaptic } from '@/utils/haptics';
 
 function getInitials(name: string): string {
@@ -118,6 +124,9 @@ function statusPillProps(status: GoalContributionItem['status']): {
   }
 }
 
+type GoalSectionTab = 'transfer' | 'members' | 'manage';
+type HistoryStatusFilter = 'all' | 'pending' | 'confirmed' | 'rejected';
+
 function roleLabel(role: GoalMemberSummary['role'], isAdmin: boolean): string {
   if (role === 'treasurer') return 'Treasurer';
   if (role === 'admin' || isAdmin) return 'Admin';
@@ -139,6 +148,10 @@ export default function GoalDetailScreen() {
     queryFn: () => getGoalSummary(goalId),
     enabled: Boolean(user && goalId),
   });
+
+  // Goal Detail tab & filter state (single top segmented control, no stacked navbars)
+  const [activeTab, setActiveTab] = useState<GoalSectionTab>('transfer');
+  const [historyFilter, setHistoryFilter] = useState<HistoryStatusFilter>('all');
 
   // Payout copy feedback
   const [payoutCopied, setPayoutCopied] = useState(false);
@@ -173,6 +186,10 @@ export default function GoalDetailScreen() {
   const [inviteCopied, setInviteCopied] = useState(false);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+
+  // Admin delete goal state
+  const [deleteConfirmExpanded, setDeleteConfirmExpanded] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -312,6 +329,23 @@ export default function GoalDetailScreen() {
     onError: (err) => {
       triggerNotificationHaptic('error');
       setInviteError(err instanceof Error ? err.message : 'Could not rotate invite code.');
+    },
+  });
+
+  const deleteGoalMutation = useMutation({
+    mutationFn: () => deleteSharedGoal(goalId),
+    onSuccess: async () => {
+      triggerNotificationHaptic('warning');
+      setDeleteError(null);
+      queryClient.removeQueries({ queryKey: sharedGoalKeys.detail(goalId) });
+      await queryClient.invalidateQueries({ queryKey: sharedGoalKeys.all });
+      router.replace('/(tabs)/goals');
+    },
+    onError: (err) => {
+      triggerNotificationHaptic('error');
+      setDeleteError(
+        err instanceof Error ? err.message : 'Could not delete this goal. Please try again.'
+      );
     },
   });
 
@@ -459,6 +493,231 @@ export default function GoalDetailScreen() {
   const { goal, members, contributions, streaks } = summaryQuery.data;
   const heroProgress = clampPercent(goal.progress_percent);
   const depositPreview = /^\d+$/.test(depositAmount.trim()) ? Number(depositAmount.trim()) : null;
+  const isTreasurer = goal.mode === 'treasurer' && goal.is_treasurer === true;
+
+  const sectionTabOptions: readonly SegmentedOption<GoalSectionTab>[] = [
+    {
+      value: 'transfer',
+      label: isTreasurer && pendingContributions.length > 0
+        ? `Transfer (${pendingContributions.length})`
+        : 'Transfer',
+    },
+    { value: 'members', label: 'Members' },
+    { value: 'manage', label: 'Manage' },
+  ];
+
+  const historyFilterOptions: readonly { id: HistoryStatusFilter; label: string }[] = isTreasurer
+    ? [
+        { id: 'all', label: 'All' },
+        { id: 'confirmed', label: 'Confirmed' },
+        { id: 'rejected', label: 'Rejected' },
+      ]
+    : goal.mode === 'treasurer'
+      ? [
+          { id: 'all', label: 'All' },
+          { id: 'pending', label: 'Pending' },
+          { id: 'confirmed', label: 'Confirmed' },
+          { id: 'rejected', label: 'Rejected' },
+        ]
+      : [{ id: 'all', label: 'All' }];
+
+  const filteredContributions = contributions.filter((item) => {
+    if (isTreasurer && item.status === 'pending') {
+      return false;
+    }
+    if (historyFilter === 'all') return true;
+    return item.status === historyFilter;
+  });
+
+  const renderPayoutAndUpload = () => (
+    <Card variant="surface" className="gap-4">
+      {goal.payment_destination ? (
+        <View className="gap-2.5">
+          <Text className="text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
+            Treasurer Payout Account
+          </Text>
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="flex-1 gap-0.5">
+              <Text className="text-[15px] font-semibold leading-[20px] text-ink-primary">
+                {goal.payment_destination.provider ?? goal.payment_destination.type}{' '}
+                {goal.payment_destination.account_number ?? ''}
+              </Text>
+              {goal.payment_destination.account_name ? (
+                <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                  a/n {goal.payment_destination.account_name}
+                </Text>
+              ) : null}
+            </View>
+            {goal.payment_destination.account_number ? (
+              <Button
+                label={payoutCopied ? 'Copied' : 'Copy'}
+                variant="sky"
+                size="compact"
+                icon={
+                  payoutCopied ? (
+                    <Check
+                      size={15}
+                      color={DARK_FOREST_COLORS.text.onSky}
+                      strokeWidth={ICON_STROKE_WIDTH}
+                    />
+                  ) : (
+                    <Copy
+                      size={15}
+                      color={DARK_FOREST_COLORS.text.onSky}
+                      strokeWidth={ICON_STROKE_WIDTH}
+                    />
+                  )
+                }
+                onPress={() =>
+                  void handleCopyAccount(
+                    goal.payment_destination?.account_number ?? '',
+                    goal.payment_destination?.provider ?? 'Treasurer'
+                  )
+                }
+              />
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
+      <View className={goal.payment_destination ? 'border-t border-border-subtle pt-3.5' : ''}>
+        <Button
+          label="Upload Transfer Proof"
+          variant="white"
+          fullWidth
+          icon={
+            <Upload
+              size={18}
+              color={DARK_FOREST_COLORS.text.onWhite}
+              strokeWidth={ICON_STROKE_WIDTH}
+            />
+          }
+          onPress={() => router.push(`/scan/transfer-proof?goalId=${goal.id}`)}
+        />
+      </View>
+    </Card>
+  );
+
+  const renderContributionsHistory = (title: string) => (
+    <View className="gap-3">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="font-display text-[17px] leading-[22px] tracking-[-0.17px] text-ink-primary">
+          {title}
+        </Text>
+        <Text className="tabular-nums text-[12px] font-medium text-ink-secondary">
+          {filteredContributions.length}{' '}
+          {filteredContributions.length === 1 ? 'entry' : 'entries'}
+        </Text>
+      </View>
+
+      {historyFilterOptions.length > 1 ? (
+        <View className="flex-row items-center gap-4 border-b border-border-subtle">
+          {historyFilterOptions.map((option) => {
+            const active = historyFilter === option.id;
+            return (
+              <Pressable
+                key={option.id}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setHistoryFilter(option.id);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                className={`min-h-[44px] justify-center border-b-2 px-0.5 ${
+                  active ? 'border-accent-sky' : 'border-transparent'
+                }`}
+              >
+                <Text
+                  className={`text-[13px] ${
+                    active ? 'font-semibold text-ink-primary' : 'font-medium text-ink-secondary'
+                  }`}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {proofError ? (
+        <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+          {proofError}
+        </Text>
+      ) : null}
+
+      {filteredContributions.length === 0 ? (
+        <Card variant="secondary">
+          <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+            {historyFilter === 'all'
+              ? 'No contributions recorded yet. Upload a transfer proof to record the first entry.'
+              : `No ${historyFilter} entries yet.`}
+          </Text>
+        </Card>
+      ) : (
+        <Card variant="surface" className="gap-0 p-0">
+          {filteredContributions.map((item, index) => {
+            const pill = statusPillProps(item.status);
+            return (
+              <View
+                key={item.id}
+                className={`gap-2 px-4 py-3.5 ${index > 0 ? 'border-t border-border-subtle' : ''}`}
+              >
+                <View className="flex-row items-start justify-between gap-3">
+                  <View className="flex-1 gap-0.5">
+                    <Text
+                      className="text-[15px] font-medium leading-[20px] text-ink-primary"
+                      numberOfLines={1}
+                    >
+                      {item.display_name}
+                    </Text>
+                    <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                      {formatDateTimeLabel(item.created_at)}
+                    </Text>
+                  </View>
+                  <View className="items-end gap-1">
+                    <CurrencyText amount={item.amount} size="row" tone="light" />
+                    <StatusPill label={pill.label} tone={pill.tone} />
+                  </View>
+                </View>
+
+                {item.note ? (
+                  <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                    {item.note}
+                  </Text>
+                ) : null}
+
+                {item.status === 'rejected' && item.rejection_reason ? (
+                  <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                    Rejection reason: {item.rejection_reason}
+                  </Text>
+                ) : null}
+
+                {item.proof_image_path ? (
+                  <View className="pt-0.5">
+                    <Button
+                      label={proofLoadingId === item.id ? 'Loading Proof...' : 'View Proof'}
+                      variant="forest"
+                      size="compact"
+                      disabled={proofLoadingId === item.id}
+                      icon={
+                        <Eye
+                          size={15}
+                          color={DARK_FOREST_COLORS.text.primary}
+                          strokeWidth={ICON_STROKE_WIDTH}
+                        />
+                      }
+                      onPress={() => void handleViewProof(item)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </Card>
+      )}
+    </View>
+  );
 
   return (
     <ScreenContainer edges={[]} bottomPadding={48}>
@@ -513,625 +772,599 @@ export default function GoalDetailScreen() {
           </View>
         </Card>
 
-        {/* Treasurer Mode Sections */}
-        {goal.mode === 'treasurer' ? (
-          <View className="gap-4">
-            {goal.payment_destination ? (
-              <Card variant="surface" className="gap-3">
-                <Text className="text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
-                  Treasurer Payout Account
-                </Text>
-                <View className="flex-row items-center justify-between gap-3">
-                  <View className="flex-1 gap-0.5">
-                    <Text className="text-[15px] font-semibold leading-[20px] text-ink-primary">
-                      {goal.payment_destination.provider ?? goal.payment_destination.type}{' '}
-                      {goal.payment_destination.account_number ?? ''}
+        {/* Single Section Navigation (matte surface active pill keeps #E8FF40 Hero Card as sole focal block) */}
+        <SlidingSegmentedControl
+          options={sectionTabOptions}
+          value={activeTab}
+          onChange={setActiveTab}
+          accent="surface"
+          accessibilityLabel="Goal sections"
+        />
+
+        {/* TAB 1: TRANSFER */}
+        {activeTab === 'transfer' ? (
+          goal.mode === 'treasurer' ? (
+            <View className="gap-5">
+              {/* Pending Proof Review Queue pinned at TOP for Treasurer whenever items need action */}
+              {isTreasurer && (pendingContributions.length > 0 || showConfirmStamp || reviewFeedback || reviewError) ? (
+                <View className="gap-3">
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text className="font-display text-[17px] leading-[22px] tracking-[-0.17px] text-ink-primary">
+                      Needs Review
                     </Text>
-                    {goal.payment_destination.account_name ? (
-                      <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                        a/n {goal.payment_destination.account_name}
-                      </Text>
-                    ) : null}
-                  </View>
-                  {goal.payment_destination.account_number ? (
-                    <Button
-                      label={payoutCopied ? 'Copied' : 'Copy'}
-                      variant="sky"
-                      size="compact"
-                      icon={
-                        payoutCopied ? (
-                          <Check
-                            size={15}
-                            color={DARK_FOREST_COLORS.text.onSky}
-                            strokeWidth={ICON_STROKE_WIDTH}
-                          />
-                        ) : (
-                          <Copy
-                            size={15}
-                            color={DARK_FOREST_COLORS.text.onSky}
-                            strokeWidth={ICON_STROKE_WIDTH}
-                          />
-                        )
-                      }
-                      onPress={() =>
-                        void handleCopyAccount(
-                          goal.payment_destination?.account_number ?? '',
-                          goal.payment_destination?.provider ?? 'Treasurer'
-                        )
-                      }
+                    <StatusPill
+                      label={`${pendingContributions.length} pending`}
+                      tone={pendingContributions.length > 0 ? 'sky' : 'darkSky'}
                     />
+                  </View>
+
+                  {showConfirmStamp || reviewFeedback ? (
+                    <View className="flex-row flex-wrap items-center gap-2">
+                      <ConfirmStamp
+                        key={confirmStampKey}
+                        visible={showConfirmStamp}
+                        label="Confirmed"
+                      />
+                      {reviewFeedback ? (
+                        <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
+                          {reviewFeedback}
+                        </Text>
+                      ) : null}
+                    </View>
                   ) : null}
-                </View>
-              </Card>
-            ) : null}
-
-            <Button
-              label="Upload Transfer Proof"
-              variant="white"
-              fullWidth
-              icon={
-                <Upload
-                  size={18}
-                  color={DARK_FOREST_COLORS.text.onWhite}
-                  strokeWidth={ICON_STROKE_WIDTH}
-                />
-              }
-              onPress={() => router.push(`/scan/transfer-proof?goalId=${goal.id}`)}
-            />
-
-            {/* Pending Proof Review Queue: STRICTLY Treasurer Only */}
-            {goal.is_treasurer === true ? (
-              <View className="gap-3">
-                <View className="flex-row items-center justify-between gap-2">
-                  <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-                    Pending Proof Review
-                  </Text>
-                  <StatusPill
-                    label={`${pendingContributions.length} pending`}
-                    tone={pendingContributions.length > 0 ? 'sky' : 'darkSky'}
-                  />
-                </View>
-
-                {showConfirmStamp || reviewFeedback ? (
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <ConfirmStamp
-                      key={confirmStampKey}
-                      visible={showConfirmStamp}
-                      label="Confirmed"
-                    />
-                    {reviewFeedback ? (
-                      <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
-                        {reviewFeedback}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : null}
-                {reviewError ? (
-                  <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                    {reviewError}
-                  </Text>
-                ) : null}
-
-                {pendingContributions.length === 0 ? (
-                  <Card variant="secondary">
-                    <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                      No pending transfer proofs waiting for confirmation.
+                  {reviewError ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                      {reviewError}
                     </Text>
-                  </Card>
-                ) : (
-                  pendingContributions.map((item) => {
-                    const isRejecting = rejectingId === item.id;
-                    return (
-                      <Card key={item.id} variant="surface" className="gap-3.5">
-                        <View className="flex-row items-center justify-between gap-3">
-                          <View className="flex-1 flex-row items-center gap-3">
-                            <InitialAvatar
-                              initials={getInitials(item.display_name)}
-                              size={36}
-                              accessibilityLabel={item.display_name}
-                            />
-                            <View className="flex-1">
-                              <Text
-                                className="text-[15px] font-medium leading-[20px] text-ink-primary"
-                                numberOfLines={1}
-                              >
-                                {item.display_name}
-                              </Text>
-                              <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                                {formatDateTimeLabel(item.created_at)}
-                              </Text>
-                            </View>
-                          </View>
-                          <CurrencyText amount={item.amount} size="row" tone="light" />
-                        </View>
+                  ) : null}
 
-                        {item.note ? (
-                          <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                            Note: {item.note}
-                          </Text>
-                        ) : null}
-
-                        <View>
-                          <View className="flex-row flex-wrap gap-2">
-                            {item.proof_image_path ? (
-                              <Button
-                                label={proofLoadingId === item.id ? 'Loading...' : 'View Proof'}
-                                variant="sky"
-                                size="compact"
-                                disabled={proofLoadingId === item.id}
-                                icon={
-                                  <Eye
-                                    size={15}
-                                    color={DARK_FOREST_COLORS.text.onSky}
-                                    strokeWidth={ICON_STROKE_WIDTH}
-                                  />
-                                }
-                                onPress={() => void handleViewProof(item)}
-                              />
-                            ) : null}
-                            <Button
-                              label="Confirm"
-                              variant="lime"
-                              size="compact"
-                              disabled={reviewMutation.isPending}
-                              onPress={() => {
-                                setReviewError(null);
-                                setReviewFeedback(null);
-                                reviewMutation.mutate({
-                                  contributionId: item.id,
-                                  decision: 'confirm',
-                                });
-                              }}
-                            />
-                            <Button
-                              label="Reject"
-                              variant="forest"
-                              size="compact"
-                              disabled={reviewMutation.isPending}
-                              onPress={() => {
-                                triggerSelectionHaptic();
-                                setReviewError(null);
-                                setRejectingId(isRejecting ? null : item.id);
-                                setRejectionReason('');
-                              }}
-                            />
-                          </View>
-
-                          <AnimatedAccordion expanded={isRejecting}>
-                            <View className="pt-3.5">
-                              <View className="gap-2.5 border-t border-border-subtle pt-3">
-                                <Text className="text-[12px] font-medium leading-[16px] text-ink-primary">
-                                  Rejection Reason (Required)
-                                </Text>
-                                <TextInput
-                                  value={rejectionReason}
-                                  onChangeText={setRejectionReason}
-                                  placeholder="For example: Receipt amount does not match transfer"
-                                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                                  accessibilityLabel="Rejection reason"
-                                  className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
+                  {pendingContributions.length > 0 ? (
+                    <Card variant="surface" className="gap-0 p-0">
+                      {pendingContributions.map((item, index) => {
+                        const isRejecting = rejectingId === item.id;
+                        return (
+                          <View
+                            key={item.id}
+                            className={`gap-2.5 px-4 py-3.5 ${
+                              index > 0 ? 'border-t border-border-subtle' : ''
+                            }`}
+                          >
+                            <View className="flex-row items-center justify-between gap-2.5">
+                              <View className="flex-1 flex-row items-center gap-2.5">
+                                <InitialAvatar
+                                  initials={getInitials(item.display_name)}
+                                  size={36}
+                                  accessibilityLabel={item.display_name}
                                 />
-                                <View className="flex-row gap-2">
-                                  <Button
-                                    label={
-                                      reviewMutation.isPending
-                                        ? 'Submitting...'
-                                        : 'Submit Rejection'
-                                    }
-                                    variant="white"
-                                    size="compact"
-                                    disabled={reviewMutation.isPending}
-                                    onPress={() => handleConfirmReject(item.id)}
-                                  />
-                                  <Button
-                                    label="Cancel"
-                                    variant="forest"
-                                    size="compact"
-                                    onPress={() => {
-                                      setRejectingId(null);
-                                      setRejectionReason('');
-                                    }}
-                                  />
+                                <View className="flex-1">
+                                  <Text
+                                    className="text-[14px] font-semibold leading-[19px] text-ink-primary"
+                                    numberOfLines={1}
+                                  >
+                                    {item.display_name}
+                                  </Text>
+                                  <Text className="text-[11px] font-normal leading-[15px] text-ink-secondary">
+                                    {formatDateTimeLabel(item.created_at)}
+                                  </Text>
                                 </View>
                               </View>
+                              <CurrencyText amount={item.amount} size="row" tone="light" />
                             </View>
-                          </AnimatedAccordion>
-                        </View>
-                      </Card>
-                    );
-                  })
-                )}
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          /* Self-Managed Mode Sections */
-          <View className="gap-4">
-            <View className="gap-2">
-              <View className="flex-row gap-3">
-                <Card variant="surface" className="flex-1 gap-2">
-                  <Text className="text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
-                    Personal Streak
-                  </Text>
-                  <StatusPill
-                    label={formatStreakLabel(streaks.personal_weeks)}
-                    tone={streaks.personal_weeks > 0 ? 'sky' : 'darkSky'}
-                  />
-                </Card>
-                <Card variant="surface" className="flex-1 gap-2">
-                  <Text className="text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
-                    Group Streak
-                  </Text>
-                  <StatusPill
-                    label={formatStreakLabel(streaks.group_weeks)}
-                    tone={streaks.group_weeks > 0 ? 'sky' : 'darkSky'}
-                  />
-                </Card>
-              </View>
-              <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                Weekly ISO streak window: {streaks.timezone}
-              </Text>
-            </View>
 
-            <Card variant="surface" className="gap-4">
-              <View className="gap-0.5">
-                <Text className="font-display text-[16px] leading-[22px] text-ink-primary">
-                  Log Deposit
-                </Text>
-                <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                  Record a deposit saved in your own account (confirmed immediately).
-                </Text>
-              </View>
+                            {item.note ? (
+                              <Text
+                                className="text-[12px] font-normal leading-[16px] text-ink-secondary"
+                                numberOfLines={2}
+                              >
+                                Note: {item.note}
+                              </Text>
+                            ) : null}
 
-              <View className="gap-2">
-                <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                  Amount (Rp)
-                </Text>
-                <TextInput
-                  value={depositAmount}
-                  onChangeText={(text) => setDepositAmount(text.replace(/[^\d]/g, ''))}
-                  placeholder="250000"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  keyboardType="number-pad"
-                  accessibilityLabel="Deposit amount in Rupiah"
-                  className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-                {depositPreview !== null && depositPreview > 0 ? (
-                  <Text className="tabular-nums text-[12px] font-normal leading-[16px] text-ink-secondary">
-                    Preview: {formatRupiah(depositPreview)}
-                  </Text>
-                ) : null}
-              </View>
+                            <View>
+                              <View className="flex-row flex-wrap gap-2">
+                                {item.proof_image_path ? (
+                                  <Button
+                                    label={proofLoadingId === item.id ? 'Loading...' : 'View'}
+                                    variant="sky"
+                                    size="compact"
+                                    disabled={proofLoadingId === item.id}
+                                    icon={
+                                      <Eye
+                                        size={14}
+                                        color={DARK_FOREST_COLORS.text.onSky}
+                                        strokeWidth={ICON_STROKE_WIDTH}
+                                      />
+                                    }
+                                    onPress={() => void handleViewProof(item)}
+                                  />
+                                ) : null}
+                                <Button
+                                  label="Confirm"
+                                  variant="lime"
+                                  size="compact"
+                                  disabled={reviewMutation.isPending}
+                                  onPress={() => {
+                                    setReviewError(null);
+                                    setReviewFeedback(null);
+                                    reviewMutation.mutate({
+                                      contributionId: item.id,
+                                      decision: 'confirm',
+                                    });
+                                  }}
+                                />
+                                <Button
+                                  label="Reject"
+                                  variant="forest"
+                                  size="compact"
+                                  disabled={reviewMutation.isPending}
+                                  onPress={() => {
+                                    triggerSelectionHaptic();
+                                    setReviewError(null);
+                                    setRejectingId(isRejecting ? null : item.id);
+                                    setRejectionReason('');
+                                  }}
+                                />
+                              </View>
 
-              <View className="gap-2">
-                <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
-                  Note (Optional)
-                </Text>
-                <TextInput
-                  value={depositNote}
-                  onChangeText={setDepositNote}
-                  placeholder="Weekly pocket deposit"
-                  placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
-                  accessibilityLabel="Optional deposit note"
-                  className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
-                />
-              </View>
-
-              {depositError ? (
-                <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                  {depositError}
-                </Text>
-              ) : null}
-              {depositSuccess ? (
-                <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
-                  {depositSuccess}
-                </Text>
-              ) : null}
-
-              <Button
-                label={depositMutation.isPending ? 'Logging Deposit...' : 'Log Personal Deposit'}
-                variant="white"
-                fullWidth
-                disabled={depositMutation.isPending}
-                onPress={handleLogDeposit}
-              />
-            </Card>
-          </View>
-        )}
-
-        {/* Admin Invite Section: STRICTLY Admin Only */}
-        {goal.is_admin === true ? (
-          <Card variant="secondary" className="gap-3">
-            <View className="flex-row items-center justify-between gap-2">
-              <View className="flex-row items-center gap-2">
-                <KeyRound
-                  size={16}
-                  color={DARK_FOREST_COLORS.accent.sky}
-                  strokeWidth={ICON_STROKE_WIDTH}
-                />
-                <Text className="font-display text-[15px] leading-[20px] text-ink-primary">
-                  Admin Invite Code
-                </Text>
-              </View>
-              <StatusPill label="Admin Only" tone="darkSky" />
-            </View>
-
-            <View>
-              <Button
-                label={
-                  revealInviteMutation.isPending
-                    ? 'Loading Code...'
-                    : inviteCode
-                      ? inviteExpanded
-                        ? 'Hide Invite Code'
-                        : 'Show Invite Code'
-                      : 'Reveal Invite Code'
-                }
-                variant="forest"
-                size="compact"
-                disabled={revealInviteMutation.isPending}
-                onPress={() => {
-                  if (inviteCode) {
-                    triggerSelectionHaptic();
-                    setInviteExpanded((prev) => !prev);
-                  } else {
-                    revealInviteMutation.mutate();
-                  }
-                }}
-              />
-
-              <AnimatedAccordion expanded={Boolean(inviteCode) && inviteExpanded}>
-                <View className="pt-3">
-                  <View className="gap-3">
-                    <View className="rounded-input border border-border-subtle bg-canvas px-3.5 py-3">
-                      <Text
-                        selectable
-                        className="tabular-nums text-[14px] font-medium leading-[20px] text-ink-primary"
-                      >
-                        {inviteCode ?? ''}
-                      </Text>
-                    </View>
-                    <View className="flex-row flex-wrap gap-2">
-                      <Button
-                        label={inviteCopied ? 'Copied' : 'Copy Code'}
-                        variant="sky"
-                        size="compact"
-                        icon={
-                          inviteCopied ? (
-                            <Check
-                              size={15}
-                              color={DARK_FOREST_COLORS.text.onSky}
-                              strokeWidth={ICON_STROKE_WIDTH}
-                            />
-                          ) : (
-                            <Copy
-                              size={15}
-                              color={DARK_FOREST_COLORS.text.onSky}
-                              strokeWidth={ICON_STROKE_WIDTH}
-                            />
-                          )
-                        }
-                        onPress={() => {
-                          if (inviteCode) {
-                            void handleCopyInviteCode(inviteCode);
-                          }
-                        }}
-                      />
-                      <Button
-                        label={rotateInviteMutation.isPending ? 'Rotating...' : 'Rotate Code'}
-                        variant="forest"
-                        size="compact"
-                        disabled={rotateInviteMutation.isPending}
-                        icon={
-                          <RefreshCw
-                            size={15}
-                            color={DARK_FOREST_COLORS.text.primary}
-                            strokeWidth={ICON_STROKE_WIDTH}
-                          />
-                        }
-                        onPress={() => rotateInviteMutation.mutate()}
-                      />
-                    </View>
-                  </View>
+                              <AnimatedAccordion expanded={isRejecting}>
+                                <View className="pt-3">
+                                  <View className="gap-2 border-t border-border-subtle pt-2.5">
+                                    <Text className="text-[12px] font-medium leading-[16px] text-ink-primary">
+                                      Rejection Reason (Required)
+                                    </Text>
+                                    <TextInput
+                                      value={rejectionReason}
+                                      onChangeText={setRejectionReason}
+                                      placeholder="For example: Receipt amount does not match transfer"
+                                      placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                                      accessibilityLabel="Rejection reason"
+                                      className="min-h-[44px] rounded-input border border-border-subtle bg-canvas px-3 text-[14px] text-ink-primary"
+                                    />
+                                    <View className="flex-row gap-2">
+                                      <Button
+                                        label={
+                                          reviewMutation.isPending
+                                            ? 'Submitting...'
+                                            : 'Submit Rejection'
+                                        }
+                                        variant="white"
+                                        size="compact"
+                                        disabled={reviewMutation.isPending}
+                                        onPress={() => handleConfirmReject(item.id)}
+                                      />
+                                      <Button
+                                        label="Cancel"
+                                        variant="forest"
+                                        size="compact"
+                                        onPress={() => {
+                                          setRejectingId(null);
+                                          setRejectionReason('');
+                                        }}
+                                      />
+                                    </View>
+                                  </View>
+                                </View>
+                              </AnimatedAccordion>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </Card>
+                  ) : null}
                 </View>
-              </AnimatedAccordion>
-            </View>
+              ) : null}
 
-            {inviteNotice ? (
-              <Text className="text-[12px] font-normal leading-[16px] text-accent-sky">
-                {inviteNotice}
-              </Text>
-            ) : null}
-            {inviteError ? (
-              <Text className="text-[12px] font-normal leading-[16px] text-status-error">
-                {inviteError}
-              </Text>
-            ) : null}
-          </Card>
+              {renderPayoutAndUpload()}
+              {renderContributionsHistory(isTreasurer ? 'Reviewed History' : 'Transfer History')}
+            </View>
+          ) : (
+            /* Self-Managed Mode Sections */
+            <View className="gap-5">
+              <View className="gap-4">
+                <View className="gap-2">
+                  <View className="flex-row gap-3">
+                    <Card variant="surface" className="flex-1 gap-2">
+                      <Text className="text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
+                        Personal Streak
+                      </Text>
+                      <StatusPill
+                        label={formatStreakLabel(streaks.personal_weeks)}
+                        tone={streaks.personal_weeks > 0 ? 'sky' : 'darkSky'}
+                      />
+                    </Card>
+                    <Card variant="surface" className="flex-1 gap-2">
+                      <Text className="text-[11px] font-semibold uppercase tracking-[0.44px] text-ink-secondary">
+                        Group Streak
+                      </Text>
+                      <StatusPill
+                        label={formatStreakLabel(streaks.group_weeks)}
+                        tone={streaks.group_weeks > 0 ? 'sky' : 'darkSky'}
+                      />
+                    </Card>
+                  </View>
+                  <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                    Weekly ISO streak window: {streaks.timezone}
+                  </Text>
+                </View>
+
+                <Card variant="surface" className="gap-4">
+                  <View className="gap-0.5">
+                    <Text className="font-display text-[16px] leading-[22px] text-ink-primary">
+                      Log Deposit
+                    </Text>
+                    <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                      Record a deposit saved in your own account (confirmed immediately).
+                    </Text>
+                  </View>
+
+                  <View className="gap-2">
+                    <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                      Amount (Rp)
+                    </Text>
+                    <TextInput
+                      value={formatRupiahInput(depositAmount)}
+                      onChangeText={(text) => setDepositAmount(parseRupiahInput(text))}
+                      placeholder="250.000"
+                      placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                      keyboardType="number-pad"
+                      accessibilityLabel="Deposit amount in Rupiah"
+                      className="tabular-nums min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                    />
+                    {depositPreview !== null && depositPreview > 0 ? (
+                      <Text className="tabular-nums text-[12px] font-normal leading-[16px] text-ink-secondary">
+                        Preview: {formatRupiah(depositPreview)}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <View className="gap-2">
+                    <Text className="text-[13px] font-medium leading-[18px] text-ink-primary">
+                      Note (Optional)
+                    </Text>
+                    <TextInput
+                      value={depositNote}
+                      onChangeText={setDepositNote}
+                      placeholder="Weekly pocket deposit"
+                      placeholderTextColor={DARK_FOREST_COLORS.text.secondary}
+                      accessibilityLabel="Optional deposit note"
+                      className="min-h-[48px] rounded-input border border-border-subtle bg-canvas px-3.5 text-[15px] text-ink-primary"
+                    />
+                  </View>
+
+                  {depositError ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-status-error">
+                      {depositError}
+                    </Text>
+                  ) : null}
+                  {depositSuccess ? (
+                    <Text className="text-[13px] font-normal leading-[18px] text-accent-sky">
+                      {depositSuccess}
+                    </Text>
+                  ) : null}
+
+                  <Button
+                    label={depositMutation.isPending ? 'Logging Deposit...' : 'Log Personal Deposit'}
+                    variant="white"
+                    fullWidth
+                    disabled={depositMutation.isPending}
+                    onPress={handleLogDeposit}
+                  />
+                </Card>
+              </View>
+
+              {renderContributionsHistory('Recent Deposits')}
+            </View>
+          )
         ) : null}
 
-        {/* Members Progress List */}
-        <View className="gap-3">
-          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-            Members ({members.length})
-          </Text>
+        {/* TAB 2: MEMBERS */}
+        {activeTab === 'members' ? (
+          <View className="gap-3">
+            <Text className="font-display text-[17px] leading-[22px] tracking-[-0.17px] text-ink-primary">
+              Members ({members.length})
+            </Text>
 
-          <Card variant="surface" className="gap-4">
-            {members.map((member, index) => {
-              const targetBase =
-                member.personal_target && BigInt(member.personal_target) > 0n
-                  ? member.personal_target
-                  : goal.target_amount;
-              const memberPercent = clampPercent(
-                calculateGoalProgressPercent(member.confirmed_total, targetBase)
-              );
-              const pendingVal = /^\d+$/.test(member.pending_total)
-                ? BigInt(member.pending_total)
-                : 0n;
+            <Card variant="surface" className="gap-4">
+              {members.map((member, index) => {
+                const targetBase =
+                  member.personal_target && BigInt(member.personal_target) > 0n
+                    ? member.personal_target
+                    : goal.target_amount;
+                const memberPercent = clampPercent(
+                  calculateGoalProgressPercent(member.confirmed_total, targetBase)
+                );
+                const pendingVal = /^\d+$/.test(member.pending_total)
+                  ? BigInt(member.pending_total)
+                  : 0n;
 
-              return (
-                <View
-                  key={member.user_id}
-                  className={`gap-2.5 ${index > 0 ? 'border-t border-border-subtle pt-4' : ''}`}
-                >
-                  <View className="flex-row items-center justify-between gap-3">
-                    <View className="flex-1 flex-row items-center gap-3">
-                      <InitialAvatar
-                        initials={getInitials(member.display_name)}
-                        size={36}
-                        accessibilityLabel={member.display_name}
-                      />
-                      <View className="flex-1 gap-0.5">
-                        <View className="flex-row flex-wrap items-center gap-1.5">
-                          <Text
-                            className="text-[15px] font-medium leading-[20px] text-ink-primary"
-                            numberOfLines={1}
-                          >
-                            {member.display_name}
+                return (
+                  <View
+                    key={member.user_id}
+                    className={`gap-2.5 ${index > 0 ? 'border-t border-border-subtle pt-4' : ''}`}
+                  >
+                    <View className="flex-row items-center justify-between gap-3">
+                      <View className="flex-1 flex-row items-center gap-3">
+                        <InitialAvatar
+                          initials={getInitials(member.display_name)}
+                          size={36}
+                          accessibilityLabel={member.display_name}
+                        />
+                        <View className="flex-1 gap-0.5">
+                          <View className="flex-row flex-wrap items-center gap-1.5">
+                            <Text
+                              className="text-[15px] font-medium leading-[20px] text-ink-primary"
+                              numberOfLines={1}
+                            >
+                              {member.display_name}
+                            </Text>
+                            <StatusPill
+                              label={roleLabel(member.role, member.is_admin)}
+                              tone={member.role === 'treasurer' ? 'sky' : 'darkSky'}
+                            />
+                          </View>
+                          <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                            @{member.username}
                           </Text>
-                          <StatusPill
-                            label={roleLabel(member.role, member.is_admin)}
-                            tone={member.role === 'treasurer' ? 'sky' : 'darkSky'}
-                          />
                         </View>
-                        <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                          @{member.username}
-                        </Text>
+                      </View>
+
+                      <View className="items-end">
+                        <CurrencyText amount={member.confirmed_total} size="row" tone="light" />
+                        {member.personal_target && BigInt(member.personal_target) > 0n ? (
+                          <View className="flex-row items-center gap-1">
+                            <Text className="text-[11px] font-normal text-ink-secondary">/</Text>
+                            <CurrencyText amount={member.personal_target} size="meta" tone="muted" />
+                          </View>
+                        ) : null}
                       </View>
                     </View>
 
-                    <View className="items-end">
-                      <CurrencyText amount={member.confirmed_total} size="row" tone="light" />
-                      {member.personal_target && BigInt(member.personal_target) > 0n ? (
+                    <AnimatedProgressBar
+                      percent={memberPercent}
+                      tone={memberPercent >= 100 ? 'lime' : 'sky'}
+                      height={6}
+                      accessibilityLabel={`${member.display_name} progress ${memberPercent} percent`}
+                    />
+
+                    <View className="flex-row flex-wrap items-center justify-between gap-2">
+                      {pendingVal > 0n ? (
                         <View className="flex-row items-center gap-1">
-                          <Text className="text-[11px] font-normal text-ink-secondary">/</Text>
-                          <CurrencyText amount={member.personal_target} size="meta" tone="muted" />
+                          <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                            Pending:
+                          </Text>
+                          <CurrencyText amount={member.pending_total} size="meta" tone="muted" />
                         </View>
+                      ) : (
+                        <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
+                          {memberPercent}% of {member.personal_target ? 'personal' : 'group'} target
+                        </Text>
+                      )}
+
+                      {goal.mode === 'self_managed' && member.personal_streak_weeks > 0 ? (
+                        <StatusPill
+                          label={formatStreakLabel(member.personal_streak_weeks)}
+                          tone="darkSky"
+                        />
                       ) : null}
                     </View>
                   </View>
-
-                  <AnimatedProgressBar
-                    percent={memberPercent}
-                    tone={memberPercent >= 100 ? 'lime' : 'sky'}
-                    height={6}
-                    accessibilityLabel={`${member.display_name} progress ${memberPercent} percent`}
-                  />
-
-                  <View className="flex-row flex-wrap items-center justify-between gap-2">
-                    {pendingVal > 0n ? (
-                      <View className="flex-row items-center gap-1">
-                        <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                          Pending:
-                        </Text>
-                        <CurrencyText amount={member.pending_total} size="meta" tone="muted" />
-                      </View>
-                    ) : (
-                      <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                        {memberPercent}% of {member.personal_target ? 'personal' : 'group'} target
-                      </Text>
-                    )}
-
-                    {goal.mode === 'self_managed' && member.personal_streak_weeks > 0 ? (
-                      <StatusPill
-                        label={formatStreakLabel(member.personal_streak_weeks)}
-                        tone="darkSky"
-                      />
-                    ) : null}
-                  </View>
-                </View>
-              );
-            })}
-          </Card>
-        </View>
-
-        {/* Recent Contributions Ledger */}
-        <View className="gap-3">
-          <Text className="font-display text-[18px] leading-[24px] tracking-[-0.18px] text-ink-primary">
-            Recent Contributions ({contributions.length})
-          </Text>
-
-          {proofError ? (
-            <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-              {proofError}
-            </Text>
-          ) : null}
-
-          {contributions.length === 0 ? (
-            <Card variant="secondary">
-              <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                No contributions recorded yet.
-              </Text>
+                );
+              })}
             </Card>
-          ) : (
-            contributions.map((item) => {
-              const pill = statusPillProps(item.status);
-              return (
-                <Card key={item.id} variant="surface" className="gap-2.5">
-                  <View className="flex-row items-start justify-between gap-3">
-                    <View className="flex-1 gap-1">
-                      <Text
-                        className="text-[15px] font-medium leading-[20px] text-ink-primary"
-                        numberOfLines={1}
-                      >
-                        {item.display_name}
-                      </Text>
-                      <Text className="text-[12px] font-normal leading-[16px] text-ink-secondary">
-                        {formatDateTimeLabel(item.created_at)}
+          </View>
+        ) : null}
+
+        {/* TAB 3: MANAGE (Single unified matte container with hairline dividers) */}
+        {activeTab === 'manage' ? (
+          <View className="gap-3">
+            <Card variant="surface" className="gap-0 p-0">
+              {/* Goal metadata rows */}
+              <View className="flex-row items-center justify-between gap-3 px-4 py-3.5">
+                <Text className="text-[13px] text-ink-secondary">Mode</Text>
+                <Text className="text-[14px] font-medium text-ink-primary">
+                  {goal.mode === 'treasurer' ? 'Treasurer' : 'Self-Managed'}
+                </Text>
+              </View>
+              <View className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3.5">
+                <Text className="text-[13px] text-ink-secondary">Target Date</Text>
+                <Text className="text-[14px] font-medium text-ink-primary">
+                  {goal.deadline ? formatDateLabel(goal.deadline) : 'None'}
+                </Text>
+              </View>
+              <View className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3.5">
+                <Text className="text-[13px] text-ink-secondary">Members</Text>
+                <Text className="tabular-nums text-[14px] font-medium text-ink-primary">
+                  {members.length}
+                </Text>
+              </View>
+
+              {/* Invite Code row: STRICTLY Admin Only */}
+              {goal.is_admin === true ? (
+                <View className="border-t border-border-subtle px-4 py-3.5">
+                  <View className="flex-row items-center justify-between gap-3">
+                    <View className="flex-row items-center gap-2">
+                      <KeyRound
+                        size={16}
+                        color={DARK_FOREST_COLORS.accent.sky}
+                        strokeWidth={ICON_STROKE_WIDTH}
+                      />
+                      <Text className="text-[14px] font-medium text-ink-primary">
+                        Invite Code
                       </Text>
                     </View>
-                    <View className="items-end gap-1.5">
-                      <CurrencyText amount={item.amount} size="row" tone="light" />
-                      <StatusPill label={pill.label} tone={pill.tone} />
-                    </View>
+                    <Button
+                      label={
+                        revealInviteMutation.isPending
+                          ? 'Loading...'
+                          : inviteCode
+                            ? inviteExpanded
+                              ? 'Hide'
+                              : 'Show'
+                            : 'Reveal'
+                      }
+                      variant="forest"
+                      size="compact"
+                      disabled={revealInviteMutation.isPending}
+                      onPress={() => {
+                        if (inviteCode) {
+                          triggerSelectionHaptic();
+                          setInviteExpanded((prev) => !prev);
+                        } else {
+                          revealInviteMutation.mutate();
+                        }
+                      }}
+                    />
                   </View>
 
-                  {item.note ? (
-                    <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
-                      {item.note}
+                  <AnimatedAccordion expanded={Boolean(inviteCode) && inviteExpanded}>
+                    <View className="gap-2.5 pt-3">
+                      <View className="rounded-input border border-border-subtle bg-canvas px-3.5 py-2.5">
+                        <Text
+                          selectable
+                          className="tabular-nums text-[14px] font-medium leading-[20px] text-ink-primary"
+                        >
+                          {inviteCode ?? ''}
+                        </Text>
+                      </View>
+                      <View className="flex-row flex-wrap gap-2">
+                        <Button
+                          label={inviteCopied ? 'Copied' : 'Copy'}
+                          variant="sky"
+                          size="compact"
+                          icon={
+                            inviteCopied ? (
+                              <Check
+                                size={15}
+                                color={DARK_FOREST_COLORS.text.onSky}
+                                strokeWidth={ICON_STROKE_WIDTH}
+                              />
+                            ) : (
+                              <Copy
+                                size={15}
+                                color={DARK_FOREST_COLORS.text.onSky}
+                                strokeWidth={ICON_STROKE_WIDTH}
+                              />
+                            )
+                          }
+                          onPress={() => {
+                            if (inviteCode) {
+                              void handleCopyInviteCode(inviteCode);
+                            }
+                          }}
+                        />
+                        <Button
+                          label={rotateInviteMutation.isPending ? 'Rotating...' : 'Rotate'}
+                          variant="forest"
+                          size="compact"
+                          disabled={rotateInviteMutation.isPending}
+                          icon={
+                            <RefreshCw
+                              size={15}
+                              color={DARK_FOREST_COLORS.text.primary}
+                              strokeWidth={ICON_STROKE_WIDTH}
+                            />
+                          }
+                          onPress={() => rotateInviteMutation.mutate()}
+                        />
+                      </View>
+                    </View>
+                  </AnimatedAccordion>
+
+                  {inviteNotice ? (
+                    <Text className="pt-2 text-[12px] font-normal leading-[16px] text-accent-sky">
+                      {inviteNotice}
                     </Text>
                   ) : null}
-
-                  {item.status === 'rejected' && item.rejection_reason ? (
-                    <Text className="text-[13px] font-normal leading-[18px] text-status-error">
-                      Rejection reason: {item.rejection_reason}
+                  {inviteError ? (
+                    <Text className="pt-2 text-[12px] font-normal leading-[16px] text-status-error">
+                      {inviteError}
                     </Text>
                   ) : null}
+                </View>
+              ) : null}
 
-                  {item.proof_image_path ? (
-                    <View className="pt-1">
-                      <Button
-                        label={proofLoadingId === item.id ? 'Loading Proof...' : 'View Proof'}
-                        variant="forest"
-                        size="compact"
-                        disabled={proofLoadingId === item.id}
-                        icon={
-                          <Eye
+              {/* Delete Goal row: STRICTLY Admin Only */}
+              {goal.is_admin === true ? (
+                <View className="border-t border-border-subtle px-4 py-3.5">
+                  <View className="flex-row items-center justify-between gap-3">
+                    <View className="flex-row items-center gap-2">
+                      <Trash2
+                        size={16}
+                        color={DARK_FOREST_COLORS.status.error}
+                        strokeWidth={ICON_STROKE_WIDTH}
+                      />
+                      <Text className="text-[14px] font-medium text-status-error">
+                        Delete Goal
+                      </Text>
+                    </View>
+                    <Button
+                      label={deleteConfirmExpanded ? 'Cancel' : 'Delete'}
+                      variant="forest"
+                      size="compact"
+                      disabled={deleteGoalMutation.isPending}
+                      onPress={() => {
+                        triggerSelectionHaptic();
+                        setDeleteError(null);
+                        setDeleteConfirmExpanded((prev) => !prev);
+                      }}
+                    />
+                  </View>
+
+                  <AnimatedAccordion expanded={deleteConfirmExpanded}>
+                    <View className="gap-2.5 pt-3">
+                      <Text className="text-[13px] font-normal leading-[18px] text-ink-secondary">
+                        Delete &ldquo;{goal.title}&rdquo; for all members?
+                      </Text>
+                      <View className="flex-row flex-wrap gap-2">
+                        <Pressable
+                          onPress={() => {
+                            setDeleteError(null);
+                            deleteGoalMutation.mutate();
+                          }}
+                          disabled={deleteGoalMutation.isPending}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Confirm delete goal ${goal.title}`}
+                          className={`min-h-[44px] flex-row items-center justify-center gap-1.5 rounded-input bg-status-error px-4 ${
+                            deleteGoalMutation.isPending ? 'opacity-60' : ''
+                          }`}
+                        >
+                          <Trash2
                             size={15}
-                            color={DARK_FOREST_COLORS.text.primary}
+                            color={DARK_FOREST_COLORS.bg.canvas}
                             strokeWidth={ICON_STROKE_WIDTH}
                           />
-                        }
-                        onPress={() => void handleViewProof(item)}
-                      />
+                          <Text className="text-[14px] font-semibold text-canvas">
+                            {deleteGoalMutation.isPending ? 'Deleting...' : 'Confirm Delete'}
+                          </Text>
+                        </Pressable>
+                        <Button
+                          label="Cancel"
+                          variant="forest"
+                          size="compact"
+                          disabled={deleteGoalMutation.isPending}
+                          onPress={() => {
+                            setDeleteError(null);
+                            setDeleteConfirmExpanded(false);
+                          }}
+                        />
+                      </View>
                     </View>
-                  ) : null}
-                </Card>
-              );
-            })
-          )}
-        </View>
+                  </AnimatedAccordion>
 
-        {/* Non-Custodial Disclosure Footer */}
-        <Card variant="secondary" className="gap-1.5">
-          <Text className="text-[12px] font-semibold leading-[16px] text-ink-primary">
-            Non-Custodial Notice
-          </Text>
-          <Text className="text-[12px] font-normal leading-[18px] text-ink-secondary">
-            saveyourupiah tracks progress only and never holds, transfers, or guarantees funds.
-            Confirmed entries reflect treasurer or member records, not bank verification.
-          </Text>
-        </Card>
+                  {deleteError ? (
+                    <Text className="pt-2 text-[12px] font-normal leading-[16px] text-status-error">
+                      {deleteError}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </Card>
+
+            <Text className="px-1 text-[11px] font-normal leading-[16px] text-ink-secondary">
+              saveyourupiah tracks progress only and never holds or transfers funds.
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Proof Viewer Modal (5-minute signed URL) */}

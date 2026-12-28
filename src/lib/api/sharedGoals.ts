@@ -176,6 +176,12 @@ export const GoalInviteCodeResultSchema = z.object({
 });
 export type GoalInviteCodeResult = z.infer<typeof GoalInviteCodeResultSchema>;
 
+export const DeleteSharedGoalResultSchema = z.object({
+  goal_id: z.string().uuid(),
+  deleted: z.boolean(),
+});
+export type DeleteSharedGoalResult = z.infer<typeof DeleteSharedGoalResultSchema>;
+
 export const CreateGoalContributionInputSchema = z.object({
   goalId: z.string().uuid(),
   amount: PositiveDecimalAmountSchema,
@@ -655,6 +661,17 @@ export async function rotateGoalInviteCode(goalId: string): Promise<GoalInviteCo
     'rotate_goal_invite_code',
     { p_goal_id: goalId },
     GoalInviteCodeResultSchema,
+  );
+}
+
+export async function deleteSharedGoal(goalId: string): Promise<DeleteSharedGoalResult> {
+  if (!UuidSchema.safeParse(goalId).success) {
+    throw new SharedGoalError('VALIDATION_ERROR', 'Invalid goal ID.');
+  }
+  return callSharedGoalRpc(
+    'delete_shared_goal',
+    { p_goal_id: goalId },
+    DeleteSharedGoalResultSchema,
   );
 }
 
